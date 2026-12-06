@@ -1,6 +1,7 @@
 # NetGuard Mobile 2.0 — Final List (run & test report, 2026-12-06)
 
 Repository: <https://github.com/ShoaibGit044/netguard-mobile> (public)
+GitHub Actions CI on `main`: ✅ backend tests · ✅ Flutter analyze + tests + APK + web build · ✅ Firestore rules tests (CI pinned to Flutter 3.47.6: newer stable needs Android Gradle Plugin 9.1.1).
 
 Machine: Windows 11 · Python 3.14.2 · Flutter 3.47.6 / Dart 3.13.5 · Node 26 · Java 17 · Npcap present.
 Termux (setup 1) was **not** tested, as the project instructions say.
