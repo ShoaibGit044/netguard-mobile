@@ -1,5 +1,7 @@
 # NetGuard Mobile 2.0 — Final List (run & test report, 2026-12-06)
 
+Repository: <https://github.com/ShoaibGit044/netguard-mobile> (public)
+
 Machine: Windows 11 · Python 3.14.2 · Flutter 3.47.6 / Dart 3.13.5 · Node 26 · Java 17 · Npcap present.
 Termux (setup 1) was **not** tested, as the project instructions say.
 
@@ -63,6 +65,7 @@ Termux (setup 1) was **not** tested, as the project instructions say.
 | `workbooks/01_flutter_ui_workbook.md` | start-up, **design system** (seed colour, light/dark tokens, named colours, data colours, branding), router, every screen, shell, responsive breakpoints, state management, course topics, UI tests, exercises |
 | `workbooks/02_backend_workbook.md` | file map, packet pipeline (threads + asyncio), the 3 capture sources, classify/filter, device discovery, snapshot format, endpoints, StreamHub, auth modes, how to run, the 79 tests, exercises |
 | `workbooks/03_frontend_backend_connection_workbook.md` | the 3 setups and addresses, QR pairing flow, token auth across the link, the WebSocket conversation, reconnect/watchdog, snapshot → screen path, filter in two places, Firestore paths + rules, troubleshooting table, exercises |
+| `workbooks/04_architecture_workbook.md` | **tree visualization** of the whole project, complete layer-by-layer explanation, architecture diagram, **class diagrams** (backend, app models, app services, screens), **sequence diagrams** (login + setup, QR pairing, live stream, capture filter, save session, reconnect, Owner list), connection state diagram, Firestore data model (Mermaid, drawn by GitHub) |
 | `workbooks/00_FINAL_LIST.md` | this list |
 
 ## F. How to run it yourself
@@ -91,7 +94,7 @@ cd ..\app_claude ; flutter run
 2. ~~Rebuild the APK~~ **done 2026-12-06**: install `app-debug.apk` on the phone (`flutter install`, or copy the file) for the manual tests.
 3. Manual device tests M01–M20 (`docs/testing.md`): pair the phone by QR, rename/delete a session, Owner screen, GPS tag.
 4. Real capture with `--auth google-auth` from an Administrator terminal.
-5. The repository is not under git. Run `git init` before committing these changes if you want history.
+5. ~~Not under git~~ **pushed 2026-12-06** to the public repository <https://github.com/ShoaibGit044/netguard-mobile> (branch `main`). `firebase_options.dart` and `google-services.json` are git-ignored and were **not** uploaded; after cloning, run `flutterfire configure` (see `docs/firebase_setup.md`).
 
 ## H. Review of the project description (2026-12-06)
 

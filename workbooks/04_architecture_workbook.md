@@ -252,7 +252,7 @@ flowchart LR
         SB["SnapshotBuilder<br/>(interval counters)"]
         HUB["StreamHub<br/>(timer + broadcast + commands)"]
         AUTH["Verifier<br/>(Firebase ID token)"]
-        API["/health · /ws · /pair · /pair.json · web app"]
+        API["HTTP + WS endpoints<br/>health · ws · pair · web app"]
         SRC --> FLT --> SB
         SB --> REG
         HUB -- "build() every interval" --> SB
@@ -442,7 +442,7 @@ classDiagram
         +double intervalSec
         +double totalKbps
         +double packetsPerSec
-        +Map~String,ProtocolStat~ byProtocol
+        +Map byProtocol
         +String gateway
         +List~Endpoint~ endpoints
         +List~Link~ links
@@ -493,7 +493,7 @@ classDiagram
         +int maxPacketRows
         +List~Snapshot~ window
         +List~PacketRow~ packetFeed
-        +Map~String,Endpoint~ endpoints
+        +Map endpoints
         +Snapshot latest
         +add(Snapshot)
         +clear()
@@ -776,7 +776,9 @@ classDiagram
         <<StatefulWidget>>
         GoRouter router
     }
-    class UiScale { <<StatelessWidget>> }
+    class UiScale {
+        <<StatelessWidget>>
+    }
     class AppShell {
         <<StatefulWidget>>
         +String location
