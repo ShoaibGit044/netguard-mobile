@@ -1084,15 +1084,18 @@ sequenceDiagram
 ```mermaid
 stateDiagram-v2
     [*] --> disconnected
-    disconnected --> connecting : start() / retry timer fires
-    connecting --> connected : channel.ready (token accepted)
-    connecting --> disconnected : error / 403 / timeout → retry in 2,4,8,16,30 s
-    connected --> disconnected : socket closed / error
-    connected --> disconnected : watchdog: no data for 3×interval+3 s
-    connected --> connecting : settings changed address (new connection)
-    connected --> [*] : stop() (logout / leave signed-in screens)
-    disconnected --> [*] : stop()
+    disconnected --> connecting : start or retry timer
+    connecting --> connected : token accepted
+    connecting --> disconnected : error, 403 or timeout
+    connected --> disconnected : socket closed or error
+    connected --> disconnected : watchdog, no data in time
+    connected --> connecting : address changed in settings
+    connected --> [*] : stop
+    disconnected --> [*] : stop
 ```
+
+Retry waits 2, 4, 8, 16, then 30 s. The watchdog fires when nothing arrives for 3 x interval + 3 s.
+`stop()` runs on logout or when the signed-in screens close.
 
 ---
 
@@ -1100,34 +1103,38 @@ stateDiagram-v2
 
 ```mermaid
 erDiagram
-    USERS ||--o{ SESSIONS : "has"
+    USERS ||--o{ SESSIONS : has
     USERS {
         string uid PK
         string email
         string displayName
         timestamp createdAt
-        string role "user | owner"
+        string role
     }
     SESSIONS {
         string id PK
-        string name "1..60 chars"
-        string note "0..500 chars"
-        string setup "rooted_phone | laptop_wifi | laptop_browser"
+        string name
+        string note
+        string setup
         timestamp startedAt
         timestamp endedAt
         int durationSec
         int totalBytes
         int totalPackets
-        number avgKbps
-        number peakKbps
+        float avgKbps
+        float peakKbps
         int deviceCount
-        map protocols "<= 10 entries"
-        list topTalkers "<= 5 entries"
-        map location "lat, lng, accuracyM or null"
+        map protocols
+        array topTalkers
+        map location
         timestamp createdAt
         timestamp updatedAt
     }
 ```
+
+Field limits: `role` is `user` or `owner`; `name` 1 to 60 characters; `note` up to 500; `setup` is
+`rooted_phone`, `laptop_wifi` or `laptop_browser`; `protocols` up to 10 entries; `topTalkers` up to 5;
+`location` is `{lat, lng, accuracyM}` or null.
 
 Path: `users/{uid}` and `users/{uid}/sessions/{sessionId}`. Only `name`, `note` and `updatedAt` of a
 session can change after it is saved; the Owner role is set by hand in the Firebase console.
