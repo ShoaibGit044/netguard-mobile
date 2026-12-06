@@ -1,0 +1,67 @@
+# Firebase setup and check
+
+The project `netguard-a991d` (Spark, free plan) is already set up: Email/Password sign-in, Firestore in
+`asia-south1`, and an account with `role: owner`. The current `firestore.rules` were deployed on
+2026-12-06; before that the live rules were older and refused "Save session" with `permission-denied`.
+Deploy again after every change to the rules file (step 1 below). This page lists what each part is for,
+what changed in version 2, and how to check that everything still works.
+
+## What Firebase is used for
+
+| Feature | Firebase part | Where in the code |
+|---|---|---|
+| Register, log in, log out | Authentication (Email/Password) | `services/auth_service.dart` |
+| User profile, single Owner | Firestore `users/{uid}` | `services/user_repository.dart` |
+| Saved capture sessions (create, list, rename, delete) | Firestore `users/{uid}/sessions/{id}` | `services/session_repository.dart` |
+| Backend accepts only signed-in users | ID token checked by the backend (`--auth google-auth --project-id netguard-a991d`) | `backend/auth.py` |
+
+Raw snapshots are no longer written to Firestore (the old `traffic_snapshots` collection and the
+"Save snapshots" switch are gone). Sessions store a short summary instead: far fewer writes on the free plan,
+and no packet contents in the cloud.
+
+## Things to do after updating to version 2
+
+1. **Publish the new rules** (they add `sessions` and close `traffic_snapshots`). In the `firebase/` folder:
+
+       firebase use netguard-a991d
+       firebase deploy --only firestore
+
+   Or open Firestore > Rules in the console, paste `firestore.rules`, press Publish.
+2. **Register the web app** for setup 3 (and keep Android). In `app_claude`:
+
+       flutterfire configure        # choose netguard-a991d, tick android AND web, overwrite: yes
+
+   If it asks "reuse the values in firebase.json?", answer **no**.
+3. **Authorized domains** (Authentication > Settings): `localhost` must be listed (it is by default).
+   Open the browser app at `http://localhost:8765`, not `127.0.0.1`.
+4. Nothing else changes: existing accounts, profiles and the Owner role stay as they are.
+
+## Check that it works (5 minutes)
+
+| Step | Expected |
+|---|---|
+| Register a new test account in the app | Firestore > users has a new document with `role: "user"` |
+| Log in with the Owner account | a people icon in the header opens Registered Users |
+| Log in with the test account | no people icon |
+| Save a session (Home > Save session) | Firestore > users > your uid > sessions has a new document |
+| Rename it, then delete it in the app | the document changes, then disappears |
+| Start the backend with the setup 2 script and connect | the app connects; with a wrong project id it shows "refused your login token (401)" |
+
+## Automated rules tests
+
+`firebase/tests/rules.test.mjs` checks every rule against the Firestore emulator (no real data touched):
+profiles (own only, never owner, display name only), Owner listing, and sessions (own only, field types and
+limits, only name/note editable). They run in GitHub Actions on every push, or locally:
+
+    cd firebase/tests
+    npm install
+    npm test          # the emulator needs Java 11 or newer (checked with Java 17)
+
+## What the rules allow
+
+* A signed-in user creates their own profile, always with role `user`, and may change only `displayName`.
+* Only the Owner (role set by hand in the console) can list all users.
+* A user can create, read, rename and delete only their own sessions. A session must have the exact
+  fields the app writes, a name of 1 to 60 characters, a note up to 500, at most 5 top talkers and
+  10 protocols, and a location inside valid latitude/longitude. The numbers cannot be edited later.
+* Everything else is closed.

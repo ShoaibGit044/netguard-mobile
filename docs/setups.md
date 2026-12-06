@@ -1,0 +1,112 @@
+# The three NetGuard setups
+
+NetGuard has two parts: the **backend** (Python, captures traffic) and the **app** (Flutter, shows it).
+They can run in three ways. The app asks which one on its first screen after login
+(change it later in Settings -> Change setup).
+
+| # | Setup | Backend runs on | App runs on | App connects to | Start script |
+|---|---|---|---|---|---|
+| 1 | This phone (rooted) | Android phone, in Termux | the same phone | `127.0.0.1:8765` | `scripts/start_termux.sh` |
+| 2 | Laptop over Wi-Fi | Windows/Linux laptop | Android phone | the laptop's IPv4, found by **scanning a QR code** | `scripts/start_laptop_wifi.ps1` |
+| 3 | Laptop browser | Windows/Linux laptop | Chrome on the same laptop | `127.0.0.1:8765` (the backend also serves the app) | `scripts/start_laptop_browser.ps1` |
+
+**What you will see.** The backend only sees traffic that passes through its own network card.
+- Setup 1: everything this phone sends and receives (with root; without root only totals).
+- Setups 2 and 3 on normal Wi-Fi: the laptop's own traffic.
+- To see *other* phones too, turn on the laptop's **Mobile hotspot** and connect them to it:
+  their traffic now passes through the laptop. (In setup 2 the QR code then also lists the hotspot
+  address `192.168.137.1`, and the app tries it automatically.)
+- University Wi-Fi usually blocks phone-to-laptop connections. Use the laptop hotspot there.
+
+Use NetGuard only on networks you own or have permission to monitor.
+
+---
+
+## One-time preparation (laptop)
+
+1. Install Python 3.11+ and create the virtual environment once (example path on E:):
+
+       python -m venv E:\mobileapplicationdevelopment\venv
+       E:\mobileapplicationdevelopment\venv\Scripts\Activate.ps1
+       pip install -r backend\requirements.txt
+
+2. Windows only: install **Npcap** (https://npcap.com). It is already there if you installed Nmap/Wireshark.
+   Check: `Get-Service npcap` shows `Running`.
+3. PowerShell may block scripts the first time. Allow scripts for your user once:
+
+       Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+
+4. Choose the network card if the laptop has both Ethernet and Wi-Fi:
+
+       cd backend
+       python main.py --list-ifaces
+
+   The line marked `*` is used by default. To use another one add `-Iface "<name>"` to the start script.
+
+## Setup 2: laptop backend + phone app (main demo)
+
+1. Open **PowerShell as Administrator** in the project folder and run
+
+       .\scripts\start_laptop_wifi.ps1 -Venv E:\mobileapplicationdevelopment\venv
+
+   - It checks Administrator rights and Npcap, adds the firewall rule for port 8765 once,
+     and starts the backend with real capture and the Firebase login check.
+   - Add `-Simulate` for fake traffic, or `-NoAuth` to skip the login check while testing.
+2. On the laptop open **http://localhost:8765/pair**. It shows a QR code with the laptop's address.
+3. On the phone (same Wi-Fi, or the laptop's hotspot): log in, choose **Laptop over Wi-Fi**, then **Scan QR**.
+   The app checks the address with `/health` and connects. No `ipconfig`, no typing.
+   No camera? Use the **Enter address** tab and type the address the backend printed.
+4. If the laptop's address changes (another network), open Settings -> **Pair again**.
+
+## Setup 3: laptop backend + app in the browser
+
+1. Build the web app once (in `app_claude`):
+
+       flutterfire configure      # tick android AND web
+       flutter build web
+
+2. In PowerShell as Administrator:
+
+       .\scripts\start_laptop_browser.ps1 -Venv E:\mobileapplicationdevelopment\venv
+
+   The backend listens only on `127.0.0.1` (nothing else can connect), serves the app, and opens
+   **http://localhost:8765** in Chrome. Use `localhost`, not `127.0.0.1`: Firebase login allows `localhost`.
+3. Log in and choose **Laptop browser**.
+
+For development you can also run `flutter run -d chrome` while the backend runs; the app still connects
+to `127.0.0.1:8765`.
+
+## Setup 1: everything on one rooted phone (Termux)
+
+Status: written from the library requirements, not yet tried on a real rooted phone.
+
+1. Install **Termux from F-Droid** (the Play Store version is old).
+2. In Termux:
+
+       pkg update && pkg upgrade
+       pkg install python rust binutils git
+       pip install fastapi uvicorn websockets scapy segno google-auth requests
+
+   The first install compiles pydantic-core: 10 to 20 minutes and about 1 GB free space.
+3. Copy the project to the phone (`git clone`, or `termux-setup-storage` and copy the folder).
+4. Start it:
+
+       bash scripts/start_termux.sh            # root: full capture; no root: totals only
+       bash scripts/start_termux.sh simulate   # fake traffic, no root needed
+
+5. In the NetGuard app choose **This phone (rooted)**. Keep Termux running (the script takes a wake lock).
+
+Root check: `su -c id` must print `uid=0(root)`. Android 10+ blocks `/proc/net` for normal apps,
+so without root the dashboard may stay empty; then use setup 2.
+
+## Troubleshooting
+
+| What you see | Cause | Fix |
+|---|---|---|
+| `No capture source works` | not Administrator/root, or no Npcap | run PowerShell as Administrator; install Npcap |
+| `only one usage of each socket address` | an older backend still holds port 8765 | `netstat -ano \| findstr 8765`, then `taskkill /PID <pid> /F` |
+| App: "Connection refused" | backend not running, wrong address | start the backend; Pair again |
+| App: "No answer after 6 seconds" | different network or firewall | same Wi-Fi or hotspot; the start script adds the firewall rule |
+| App: "refused your login token (401)" | backend started for another Firebase project | the scripts use `netguard-a991d`; check `--project-id` |
+| Only one device in the charts | normal Wi-Fi only shows the laptop | use the laptop hotspot (see top of this page) |
+| `/pair` warns "this device only" | backend started with `--host 127.0.0.1` | use the setup 2 script |

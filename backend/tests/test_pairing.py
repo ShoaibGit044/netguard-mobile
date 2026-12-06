@@ -1,0 +1,91 @@
+"""Pairing QR (setup 2), address detection and the web app hosting (setup 3)."""
+from urllib.parse import parse_qs, urlparse
+
+import pytest
+from fastapi.testclient import TestClient
+
+import netinfo
+from config import Config
+from main import create_app, parse_args
+from tests.test_api import FakeVerifier
+
+
+def test_pairing_payload_has_version_host_port_name_and_alternatives():
+    text = netinfo.pairing_payload(["192.168.0.104", "192.168.137.1"], 8765, "SHOAIB PC")
+    url = urlparse(text)
+    q = parse_qs(url.query)
+    assert url.scheme == "netguard" and url.netloc == "pair"
+    assert q["v"] == ["1"] and q["h"] == ["192.168.0.104"] and q["p"] == ["8765"]
+    assert q["n"] == ["SHOAIB PC"] and q["alt"] == ["192.168.137.1"]
+    assert "alt" not in netinfo.pairing_payload(["10.0.0.5"], 9000, "x")
+
+
+def test_pairing_payload_needs_an_address():
+    with pytest.raises(ValueError):
+        netinfo.pairing_payload([], 8765, "x")
+
+
+@pytest.mark.parametrize("ip,ok", [
+    ("192.168.0.104", True), ("10.1.2.3", True), ("172.20.0.9", True),
+    ("127.0.0.1", False), ("169.254.3.4", False), ("8.8.8.8", False), ("not-an-ip", False),
+])
+def test_only_private_lan_addresses_are_offered(ip, ok):
+    assert netinfo._usable(ip) is ok
+
+
+def test_lan_addresses_put_the_default_route_first(monkeypatch):
+    monkeypatch.setattr(netinfo, "primary_ipv4", lambda: "192.168.0.104")
+    monkeypatch.setattr(netinfo.socket, "getaddrinfo",
+                        lambda *a: [(0, 0, 0, "", ("192.168.137.1", 0)), (0, 0, 0, "", ("192.168.0.104", 0)),
+                                    (0, 0, 0, "", ("127.0.0.1", 0))])
+    assert netinfo.lan_ipv4_addresses() == ["192.168.0.104", "192.168.137.1"]
+
+
+def _client(**config):
+    app = create_app(Config(source="simulate", interval_sec=0.5, **config), FakeVerifier())
+    return TestClient(app)
+
+
+def test_pair_json_lists_lan_addresses_without_a_token(monkeypatch):
+    monkeypatch.setattr(netinfo, "lan_ipv4_addresses", lambda: ["192.168.0.104"])
+    with _client(host="0.0.0.0") as client:
+        data = client.get("/pair.json").json()
+    assert data["hosts"] == ["192.168.0.104"] and data["port"] == 8765
+    assert data["payload"].startswith("netguard://pair?v=1&h=192.168.0.104&p=8765")
+
+
+def test_pair_page_shows_a_qr_code(monkeypatch):
+    monkeypatch.setattr(netinfo, "lan_ipv4_addresses", lambda: ["192.168.0.104"])
+    with _client(host="0.0.0.0") as client:
+        page = client.get("/pair")
+    assert page.status_code == 200 and "<svg" in page.text and "192.168.0.104:8765" in page.text
+
+
+def test_local_only_backend_pairs_with_this_device_and_warns():
+    with _client(host="127.0.0.1") as client:
+        assert client.get("/pair.json").json()["hosts"] == ["127.0.0.1"]
+        assert "this device only" in client.get("/pair").text
+
+
+def test_web_dir_serves_the_app_but_keeps_the_api(tmp_path):
+    (tmp_path / "index.html").write_text("<html>NetGuard web</html>")
+    with _client(host="127.0.0.1", web_dir=str(tmp_path)) as client:
+        assert "NetGuard web" in client.get("/").text
+        assert client.get("/health?token=good-token").json()["status"] == "ok"
+        assert client.get("/pair.json").status_code == 200
+
+
+def test_web_dir_without_a_build_is_a_clear_error(tmp_path):
+    with pytest.raises(RuntimeError, match="flutter build web"):
+        create_app(Config(source="simulate", web_dir=str(tmp_path)), FakeVerifier())
+
+
+def test_new_command_line_flags():
+    cfg = parse_args(["--web-dir", "web", "--no-qr", "--list-ifaces", "--project-id", "p1"])
+    assert cfg.web_dir == "web" and cfg.show_qr is False and cfg.list_ifaces is True and cfg.project_id == "p1"
+    assert parse_args([]).show_qr is True
+
+
+def test_project_id_can_come_from_the_environment(monkeypatch):
+    monkeypatch.setenv("NETGUARD_PROJECT_ID", "netguard-a991d")
+    assert parse_args([]).project_id == "netguard-a991d"

@@ -1,0 +1,30 @@
+# secrets: never commit
+backend/serviceAccountKey.json
+*.json.key
+.env
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+# Flutter
+app_claude/build/
+app_claude/.dart_tool/
+app_claude/.flutter-plugins*
+app_claude/.idea/
+app_claude/coverage/
+# Node (rules tests)
+firebase/tests/node_modules/
+firebase/tests/*.log
+# Firebase config with project keys: made locally by `flutterfire configure`
+app_claude/lib/firebase_options.dart
+app_claude/android/app/google-services.json
+app_claude/ios/Runner/GoogleService-Info.plist
+firebase/.firebase/
+firebase/tests/*-debug.log
+# local Android/Gradle files
+app_claude/android/local.properties
+app_claude/android/key.properties
+*.jks
+*.keystore

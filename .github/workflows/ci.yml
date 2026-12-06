@@ -1,0 +1,95 @@
+# NetGuard continuous integration: every push and pull request is checked here.
+#   backend  - Python tests (pytest)
+#   app      - flutter analyze, unit + widget tests, Android APK and web build
+#   rules    - Firestore security rules tests in the Firebase emulator
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r requirements.txt pytest httpx
+      - run: python -m pytest -q
+
+  app:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app_claude
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Create the platform folders if they are not in the repository
+        run: |
+          if [ ! -d android ] || [ ! -d web ]; then
+            flutter create . --platforms=android,web --project-name netguard --org com.example
+          fi
+      - name: Placeholder Firebase options when the real file is not committed
+        run: |
+          if [ ! -f lib/firebase_options.dart ]; then
+            cat > lib/firebase_options.dart <<'DART'
+          // Created by CI only. On your machine run: flutterfire configure
+          import 'package:firebase_core/firebase_core.dart';
+
+          class DefaultFirebaseOptions {
+            static FirebaseOptions get currentPlatform => const FirebaseOptions(
+                  apiKey: 'ci-placeholder',
+                  appId: '1:000000000000:android:0000000000000000',
+                  messagingSenderId: '000000000000',
+                  projectId: 'demo-netguard',
+                );
+          }
+          DART
+          fi
+      - run: flutter pub get
+      - run: dart format --output=none --set-exit-if-changed lib test || echo "::warning::Some files are not formatted (run dart format lib test)"
+      - run: flutter analyze --no-fatal-infos
+      - run: flutter test --coverage
+      - run: flutter build apk --debug
+      - run: flutter build web --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: netguard-debug-apk
+          path: app_claude/build/app/outputs/flutter-apk/app-debug.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: netguard-web
+          path: app_claude/build/web
+
+  rules:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: firebase/tests
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - run: npm install
+      - run: npm test

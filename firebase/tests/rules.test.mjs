@@ -1,0 +1,157 @@
+// Firestore security rules tests (run in the Firebase emulator, no real project touched).
+//   cd firebase/tests && npm install && npm test
+// Every rule in ../firestore.rules has a test that must pass and one that must be refused.
+import { readFileSync } from 'node:fs';
+import { after, before, beforeEach, describe, test } from 'node:test';
+import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
+import {
+  Timestamp, collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp, setDoc, updateDoc,
+} from 'firebase/firestore';
+
+let env;
+const ALICE = { uid: 'alice', email: 'alice@example.com' };
+const BOB = { uid: 'bob', email: 'bob@example.com' };
+const OWNER = { uid: 'owner1', email: 'owner@example.com' };
+
+const db = (user) => (user ? env.authenticatedContext(user.uid, { email: user.email }) : env.unauthenticatedContext()).firestore();
+
+function profile(user, extra = {}) {
+  return { uid: user.uid, email: user.email, displayName: 'Name', createdAt: serverTimestamp(), role: 'user', ...extra };
+}
+
+function session(extra = {}) {
+  return {
+    name: 'Home test',
+    note: '',
+    setup: 'laptop_wifi',
+    startedAt: Timestamp.fromDate(new Date('2026-12-06T10:00:00Z')),
+    endedAt: Timestamp.fromDate(new Date('2026-12-06T10:05:00Z')),
+    durationSec: 300,
+    totalBytes: 123456,
+    totalPackets: 789,
+    avgKbps: 3.3,
+    peakKbps: 12.5,
+    deviceCount: 4,
+    protocols: { HTTPS: 100000, DNS: 2000 },
+    topTalkers: [{ ip: '192.168.0.5', role: 'local', bytesIn: 1, bytesOut: 2, packets: 3 }],
+    location: { lat: 33.75, lng: 72.78, accuracyM: 20 },
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    ...extra,
+  };
+}
+
+before(async () => {
+  env = await initializeTestEnvironment({
+    projectId: 'demo-netguard',
+    firestore: { rules: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8') },
+  });
+});
+
+beforeEach(async () => {
+  await env.clearFirestore();
+  // seed data the way the console would (rules switched off): Bob and the Owner exist
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const fs = ctx.firestore();
+    await setDoc(doc(fs, 'users/bob'), { uid: 'bob', email: BOB.email, displayName: 'Bob', createdAt: Timestamp.now(), role: 'user' });
+    await setDoc(doc(fs, 'users/owner1'), { uid: 'owner1', email: OWNER.email, displayName: 'Owner', createdAt: Timestamp.now(), role: 'owner' });
+    await setDoc(doc(fs, 'users/bob/sessions/s1'), { ...session(), createdAt: Timestamp.now(), updatedAt: Timestamp.now() });
+  });
+});
+
+after(async () => {
+  await env.cleanup();
+});
+
+describe('users/{uid}', () => {
+  test('a new user can create their own profile with role "user"', async () => {
+    await assertSucceeds(setDoc(doc(db(ALICE), 'users/alice'), profile(ALICE)));
+  });
+  test('nobody can make themselves owner', async () => {
+    await assertFails(setDoc(doc(db(ALICE), 'users/alice'), profile(ALICE, { role: 'owner' })));
+  });
+  test('nobody can create a profile for someone else', async () => {
+    await assertFails(setDoc(doc(db(ALICE), 'users/carol'), profile({ uid: 'carol', email: ALICE.email })));
+  });
+  test('the email must be the signed-in email', async () => {
+    await assertFails(setDoc(doc(db(ALICE), 'users/alice'), profile(ALICE, { email: 'other@example.com' })));
+  });
+  test('extra fields are refused', async () => {
+    await assertFails(setDoc(doc(db(ALICE), 'users/alice'), profile(ALICE, { admin: true })));
+  });
+  test('a user reads their own profile but not others', async () => {
+    await assertSucceeds(getDoc(doc(db(BOB), 'users/bob')));
+    await assertFails(getDoc(doc(db(ALICE), 'users/bob')));
+  });
+  test('only the owner can list every user', async () => {
+    await assertSucceeds(getDocs(collection(db(OWNER), 'users')));
+    await assertFails(getDocs(collection(db(BOB), 'users')));
+  });
+  test('a user may change their display name only', async () => {
+    await assertSucceeds(updateDoc(doc(db(BOB), 'users/bob'), { displayName: 'Bobby' }));
+    await assertFails(updateDoc(doc(db(BOB), 'users/bob'), { role: 'owner' }));
+  });
+  test('profiles cannot be deleted from the app', async () => {
+    await assertFails(deleteDoc(doc(db(BOB), 'users/bob')));
+  });
+  test('signed-out visitors read nothing', async () => {
+    await assertFails(getDoc(doc(db(null), 'users/bob')));
+  });
+});
+
+describe('users/{uid}/sessions/{id}', () => {
+  test('a user saves a valid session', async () => {
+    await assertSucceeds(setDoc(doc(db(ALICE), 'users/alice/sessions/new1'), session()));
+  });
+  test('a session without a location is fine', async () => {
+    await assertSucceeds(setDoc(doc(db(ALICE), 'users/alice/sessions/new2'), session({ location: null })));
+  });
+  test('nobody saves into another user\'s sessions', async () => {
+    await assertFails(setDoc(doc(db(ALICE), 'users/bob/sessions/x'), session()));
+  });
+  test('missing and extra fields are refused', async () => {
+    const missing = session();
+    delete missing.totalBytes;
+    await assertFails(setDoc(doc(db(ALICE), 'users/alice/sessions/a'), missing));
+    await assertFails(setDoc(doc(db(ALICE), 'users/alice/sessions/b'), session({ packetsHex: 'aa' })));
+  });
+  test('bad values are refused', async () => {
+    const cases = [
+      { setup: 'cloud' },
+      { name: '' },
+      { name: 'x'.repeat(61) },
+      { note: 'x'.repeat(501) },
+      { totalBytes: -1 },
+      { durationSec: 1.5 },
+      { location: { lat: 95, lng: 0, accuracyM: 1 } },
+      { location: { lat: 1, lng: 1, accuracyM: 1, street: 'x' } },
+      { endedAt: Timestamp.fromDate(new Date('2026-12-06T09:00:00Z')) },
+      { topTalkers: [1, 2, 3, 4, 5, 6] },
+    ];
+    for (const [i, bad] of cases.entries()) {
+      await assertFails(setDoc(doc(db(ALICE), `users/alice/sessions/bad${i}`), session(bad)));
+    }
+  });
+  test('a user lists and reads their own sessions only', async () => {
+    await assertSucceeds(getDocs(collection(db(BOB), 'users/bob/sessions')));
+    await assertFails(getDocs(collection(db(ALICE), 'users/bob/sessions')));
+    await assertFails(getDoc(doc(db(OWNER), 'users/bob/sessions/s1')));
+  });
+  test('only the name and note can be edited', async () => {
+    await assertSucceeds(updateDoc(doc(db(BOB), 'users/bob/sessions/s1'), { name: 'Renamed', note: 'ok', updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(db(BOB), 'users/bob/sessions/s1'), { totalBytes: 1, updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(db(BOB), 'users/bob/sessions/s1'), { name: '', updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(db(ALICE), 'users/bob/sessions/s1'), { name: 'Hacked', note: '', updatedAt: serverTimestamp() }));
+  });
+  test('a user deletes their own session, not others\'', async () => {
+    await assertFails(deleteDoc(doc(db(ALICE), 'users/bob/sessions/s1')));
+    await assertSucceeds(deleteDoc(doc(db(BOB), 'users/bob/sessions/s1')));
+  });
+});
+
+describe('everything else', () => {
+  test('unknown collections are closed', async () => {
+    await assertFails(setDoc(doc(db(ALICE), 'traffic_snapshots/x'), { a: 1 }));
+    await assertFails(getDocs(collection(db(OWNER), 'anything')));
+  });
+});

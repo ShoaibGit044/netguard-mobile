@@ -1,0 +1,8 @@
+fastapi>=0.110
+uvicorn[standard]>=0.29
+scapy>=2.5
+segno>=1.6          # pairing QR code (setup 2)
+firebase-admin>=6.5
+# only needed for --auth google-auth:
+google-auth>=2.29
+requests>=2.31

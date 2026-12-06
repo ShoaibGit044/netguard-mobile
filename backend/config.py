@@ -1,0 +1,23 @@
+"""Settings and limits for the backend."""
+from dataclasses import dataclass
+from typing import Optional
+
+PROTOCOL_VERSION = 1
+MIN_INTERVAL_SEC = 0.5
+MAX_INTERVAL_SEC = 10.0
+
+
+@dataclass
+class Config:
+    host: str = "0.0.0.0"
+    port: int = 8765
+    source: str = "auto"                 # auto | scapy | procnet | simulate
+    iface: Optional[str] = None
+    interval_sec: float = 1.0
+    auth: str = "firebase-admin"         # firebase-admin | google-auth | none
+    service_account: Optional[str] = None
+    project_id: Optional[str] = None
+    max_packets: int = 50                # recent packets kept per snapshot
+    web_dir: Optional[str] = None        # a Flutter web build to serve at / (setup 3)
+    show_qr: bool = True                 # print the pairing QR code in the terminal
+    list_ifaces: bool = False            # --list-ifaces: print network cards and exit

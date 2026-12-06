@@ -1,0 +1,22 @@
+# Lint rules: the official Flutter set plus a few stricter ones.
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  errors:
+    # withOpacity / DropdownButtonFormField.value are deprecated in the newest Flutter
+    # but still work; keep the code compatible with the Flutter on the team's laptops.
+    deprecated_member_use: ignore
+  exclude:
+    - build/**
+    - lib/firebase_options.dart
+    - android/**
+    - web/**
+
+linter:
+  rules:
+    - prefer_const_constructors
+    - prefer_final_fields
+    - avoid_print
+    - cancel_subscriptions
+    - close_sinks
+    - always_declare_return_types

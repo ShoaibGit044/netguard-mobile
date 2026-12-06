@@ -1,0 +1,104 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isSelf(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    // The single Owner is the one user whose profile has role == 'owner'.
+    // Nobody can give themselves that role from the app (see the create/update rules below).
+    // The role is set by hand in the Firebase console.
+    function isOwner() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'owner';
+    }
+
+    match /users/{uid} {
+      // a user reads their own profile; only the Owner can read (list) everyone
+      allow get: if isSelf(uid) || isOwner();
+      allow list: if isOwner();
+
+      // registration: own profile only, always role 'user'
+      allow create: if isSelf(uid)
+        && request.resource.data.keys().hasOnly(['uid', 'email', 'displayName', 'createdAt', 'role'])
+        && request.resource.data.keys().hasAll(['uid', 'email', 'displayName', 'createdAt', 'role'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.displayName is string
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.role == 'user';
+
+      // a user may change only their display name (never role, uid, email or createdAt)
+      allow update: if isSelf(uid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName'])
+        && request.resource.data.displayName is string;
+
+      allow delete: if false;
+    }
+
+    // Saved capture sessions: users/{uid}/sessions/{sessionId}.
+    // Only a summary is stored (no packet contents). Only the owner of the uid
+    // may read, create, rename or delete them; the numbers cannot be changed later.
+    match /users/{uid}/sessions/{sessionId} {
+      allow read, delete: if isSelf(uid);
+
+      allow create: if isSelf(uid)
+        && validSession(request.resource.data)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if isSelf(uid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'note', 'updatedAt'])
+        && validName(request.resource.data.name)
+        && validNote(request.resource.data.note)
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    function validName(name) {
+      return name is string && name.size() > 0 && name.size() <= 60;
+    }
+
+    function validNote(note) {
+      return note is string && note.size() <= 500;
+    }
+
+    function validLocation(place) {
+      return place == null
+        || (place is map
+            && place.keys().hasOnly(['lat', 'lng', 'accuracyM'])
+            && place.lat is number && place.lat >= -90 && place.lat <= 90
+            && place.lng is number && place.lng >= -180 && place.lng <= 180
+            && place.accuracyM is number && place.accuracyM >= 0);
+    }
+
+    function validSession(d) {
+      return d.keys().hasOnly(['name', 'note', 'setup', 'startedAt', 'endedAt', 'durationSec',
+                               'totalBytes', 'totalPackets', 'avgKbps', 'peakKbps', 'deviceCount',
+                               'protocols', 'topTalkers', 'location', 'createdAt', 'updatedAt'])
+        && d.keys().hasAll(['name', 'note', 'setup', 'startedAt', 'endedAt', 'durationSec',
+                            'totalBytes', 'totalPackets', 'avgKbps', 'peakKbps', 'deviceCount',
+                            'protocols', 'topTalkers', 'location', 'createdAt', 'updatedAt'])
+        && validName(d.name)
+        && validNote(d.note)
+        && d.setup in ['rooted_phone', 'laptop_wifi', 'laptop_browser']
+        && d.startedAt is timestamp && d.endedAt is timestamp && d.endedAt >= d.startedAt
+        && d.durationSec is int && d.durationSec >= 0
+        && d.totalBytes is int && d.totalBytes >= 0
+        && d.totalPackets is int && d.totalPackets >= 0
+        && d.avgKbps is number && d.avgKbps >= 0
+        && d.peakKbps is number && d.peakKbps >= 0
+        && d.deviceCount is int && d.deviceCount >= 0
+        && d.protocols is map && d.protocols.size() <= 10
+        && d.topTalkers is list && d.topTalkers.size() <= 5
+        && validLocation(d.location);
+    }
+
+    // everything else stays closed (Firestore denies by default)
+  }
+}

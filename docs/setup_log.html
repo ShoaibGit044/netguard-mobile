@@ -1,0 +1,353 @@
+<title>NetGuard Setup Log</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+/* Layout: one calm reading column; a sticky chip row jumps between the five parts. Dark first, light as the alternate. */
+:root {
+  --bg: #0e1621;
+  --surface: #151f2c;
+  --surface-2: #1b2736;
+  --line: #27364a;
+  --fg: #e4ebf3;
+  --muted: #93a3b8;
+  --accent: #4fc3f7;
+  --good: #66d19e;
+  --bad: #ff8a80;
+  --warn: #ffc857;
+  --code-bg: #0a111a;
+  --font-head: "Space Grotesk", "Segoe UI", sans-serif;
+  --font-body: "Inter", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", Consolas, "Courier New", monospace;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --bg: #f3f6fa; --surface: #ffffff; --surface-2: #eaf0f7; --line: #d3dde9;
+    --fg: #14202e; --muted: #536478; --accent: #0b6fa4; --good: #1b7f4f;
+    --bad: #b3261e; --warn: #8a5a00; --code-bg: #eef3f9; color-scheme: light;
+  }
+}
+:root[data-theme="light"] {
+  --bg: #f3f6fa; --surface: #ffffff; --surface-2: #eaf0f7; --line: #d3dde9;
+  --fg: #14202e; --muted: #536478; --accent: #0b6fa4; --good: #1b7f4f;
+  --bad: #b3261e; --warn: #8a5a00; --code-bg: #eef3f9; color-scheme: light;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--fg); font-family: var(--font-body);
+  font-size: 15px; line-height: 1.6;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 24px 64px;
+}
+.wrap { max-width: 860px; margin: 0 auto; display: flex; flex-direction: column; gap: 28px; }
+h1, h2, h3 { font-family: var(--font-head); text-wrap: balance; line-height: 1.2; margin: 0; }
+h1 { font-size: 2rem; }
+h2 { font-size: 1.35rem; padding-top: 8px; }
+h3 { font-size: 1rem; font-weight: 600; }
+p { margin: 0; }
+a { color: var(--accent); }
+.lede { color: var(--muted); max-width: 65ch; }
+.meta { color: var(--muted); font-size: 0.85rem; display: flex; gap: 6px 16px; flex-wrap: wrap; }
+nav { position: sticky; top: env(safe-area-inset-top, 0px); background: var(--bg); padding: 10px 0; z-index: 5; display: flex; gap: 8px; flex-wrap: wrap; border-bottom: 1px solid var(--line); }
+nav a { text-decoration: none; font-size: 0.82rem; padding: 4px 12px; border: 1px solid var(--line); border-radius: 999px; color: var(--fg); }
+nav a:hover, nav a:focus-visible { border-color: var(--accent); outline: none; }
+section { display: flex; flex-direction: column; gap: 14px; scroll-margin-top: 64px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.status { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
+.status .card { gap: 6px; }
+.tag { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+.tag.good { color: var(--good); } .tag.warn { color: var(--warn); } .tag.bad { color: var(--bad); }
+pre { margin: 0; background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; overflow-x: auto; font-family: var(--font-mono); font-size: 0.8rem; line-height: 1.55; }
+code { font-family: var(--font-mono); font-size: 0.85em; background: var(--surface-2); padding: 1px 6px; border-radius: 4px; overflow-wrap: anywhere; }
+pre code { background: none; padding: 0; font-size: inherit; }
+ol, ul { margin: 0; padding-left: 1.3rem; display: flex; flex-direction: column; gap: 6px; }
+.step { display: flex; flex-direction: column; gap: 8px; }
+.err { border-left: 3px solid var(--bad); }
+.err .row { display: grid; grid-template-columns: 90px 1fr; gap: 4px 12px; }
+.err .row b { color: var(--muted); font-weight: 500; font-size: 0.82rem; padding-top: 2px; }
+.err .row > div { min-width: 0; }
+.err h3 span { color: var(--muted); font-weight: 400; font-family: var(--font-mono); font-size: 0.8rem; margin-left: 8px; }
+.err pre { margin-top: 4px; }
+.table-scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; min-width: 520px; font-size: 0.88rem; }
+th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--muted); font-weight: 500; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.06em; }
+@media (max-width: 520px) { .err .row { grid-template-columns: 1fr; } h1 { font-size: 1.6rem; } }
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+</style>
+
+<div class="wrap">
+  <header style="display:flex;flex-direction:column;gap:10px">
+    <div class="meta"><span>CSC303 Mobile Application Development</span><span>2 December 2026</span><span>Muhammad Shoaib Ahmed, FA24-BCS-044</span></div>
+    <h1>NetGuard Mobile: setup log</h1>
+    <p class="lede">Everything done in one session to get NetGuard running on a real phone: moving the toolchain to the E: drive, installing Firebase, fixing 18 errors, and connecting the app to the Python backend. Each error has its cause and the fix that worked.</p>
+  </header>
+
+  <nav aria-label="Sections">
+    <a href="#state">Where we ended</a>
+    <a href="#setup">Setup steps</a>
+    <a href="#errors">Errors and fixes</a>
+    <a href="#daily">Daily commands</a>
+    <a href="#open">Still open</a>
+  </nav>
+
+  <section id="state">
+    <h2>Where we ended</h2>
+    <div class="status">
+      <div class="card"><span class="tag good">Working</span><h3>Flutter app on the phone</h3><p>Built and installed on a vivo V2146. Registration and login work, the dashboard and Settings screens open.</p></div>
+      <div class="card"><span class="tag good">Working</span><h3>Firebase</h3><p>Project <code>netguard-a991d</code>, Email/Password sign-in, Firestore in Mumbai, rules published. A user document was written.</p></div>
+      <div class="card"><span class="tag good">Working</span><h3>Python backend</h3><p>Runs in a venv on E: in simulation mode. 48 tests passed earlier in the session.</p></div>
+      <div class="card"><span class="tag warn">Not confirmed</span><h3>Live charts</h3><p>The last problem was the phone not reaching the PC on <code>192.168.0.104:8765</code> because the backend was not running at that moment.</p></div>
+    </div>
+  </section>
+
+  <section id="setup">
+    <h2>Setup steps, in the order they were done</h2>
+    <p class="lede">Disk space on C: was the constraint, so every cache and tool was pointed at <code>E:\mobileapplicationdevelopment</code>. Run PowerShell commands one at a time. Pasting a block can leave the terminal waiting at a <code>&gt;&gt;</code> prompt.</p>
+
+    <div class="card step">
+      <h3>1. Check the Flutter project</h3>
+      <pre><code>cd E:\mobileapplicationdevelopment\project\gpt_Project\NetGuard_Project_claude\netguard_claude\app_claude
+flutter pub get
+flutter create . --platforms=android</code></pre>
+      <p><code>flutter create .</code> adds the <code>android/</code> folder and leaves <code>lib/</code> alone. The project targets Android only, so web and Windows are not used.</p>
+    </div>
+
+    <div class="card step">
+      <h3>2. Move caches off C: to E:</h3>
+      <pre><code>mkdir E:\mobileapplicationdevelopment\pub_cache
+setx PUB_CACHE "E:\mobileapplicationdevelopment\pub_cache"
+mkdir E:\mobileapplicationdevelopment\gradle_home
+setx GRADLE_USER_HOME "E:\mobileapplicationdevelopment\gradle_home"
+mkdir E:\mobileapplicationdevelopment\avd
+setx ANDROID_AVD_HOME "E:\mobileapplicationdevelopment\avd"
+Remove-Item -Recurse -Force "$env:LOCALAPPDATA\Pub\Cache"</code></pre>
+      <p>The last line deletes the old Dart cache on C:. Close PowerShell and open a new window after every <code>setx</code>.</p>
+    </div>
+
+    <div class="card step">
+      <h3>3. Point Flutter at the Android SDK on E:</h3>
+      <p>Android Studio was in <code>E:\mobileapplicationdevelopment\Andriod</code> (spelled that way) and the SDK in <code>E:\mobileapplicationdevelopment\Sdk</code>.</p>
+      <pre><code>flutter config --android-sdk "E:\mobileapplicationdevelopment\Sdk"
+flutter config --android-studio-dir "E:\mobileapplicationdevelopment\Andriod"
+setx ANDROID_HOME "E:\mobileapplicationdevelopment\Sdk"
+setx ANDROID_SDK_ROOT "E:\mobileapplicationdevelopment\Sdk"
+setx JAVA_HOME "E:\mobileapplicationdevelopment\Andriod\jbr"
+flutter doctor --android-licenses</code></pre>
+      <p>Answer <code>y</code> only after the "Accept? (y/N)" question appears. <code>flutter doctor</code> then showed the Android toolchain with the SDK on E:. The Visual Studio line stays red and does not matter for an Android app.</p>
+    </div>
+
+    <div class="card step">
+      <h3>4. Install the FlutterFire CLI</h3>
+      <pre><code>dart pub global activate flutterfire_cli
+$env:Path += ";E:\mobileapplicationdevelopment\pub_cache\bin"
+flutterfire --version      # 1.5.0</code></pre>
+      <p>For good, add <code>E:\mobileapplicationdevelopment\pub_cache\bin</code> to User variables, Path.</p>
+    </div>
+
+    <div class="card step">
+      <h3>5. Install Node.js and the Firebase CLI</h3>
+      <p>Node.js v26.14.0 went into <code>E:\mobileapplicationdevelopment\nodeJS</code>. Its installer adds that folder to Path, so <code>node</code> and <code>npm</code> work from anywhere. In an Administrator window:</p>
+      <pre><code>mkdir E:\mobileapplicationdevelopment\nodeJS\npm_tools
+npm config set prefix "E:\mobileapplicationdevelopment\nodeJS\npm_tools"
+npm install -g firebase-tools
+firebase --version         # 15.37.0
+firebase login</code></pre>
+      <p>Add <code>E:\mobileapplicationdevelopment\nodeJS\npm_tools</code> to Path. Logged in as the Google account that owns the Firebase project.</p>
+    </div>
+
+    <div class="card step">
+      <h3>6. Create the Firebase project</h3>
+      <ol>
+        <li>console.firebase.google.com, create a project named <b>NetGuard</b> (ID <code>netguard-a991d</code>). Google Analytics is not used by the app, so it can be left off.</li>
+        <li>Security, Authentication, Sign-in method, <b>Email/Password</b>, enable, save.</li>
+        <li>Databases and storage, Firestore, Create database: edition Standard, location <code>asia-south1</code> (Mumbai), mode Production. The free Spark plan is enough. Skip the backup plan, it needs a paid plan.</li>
+        <li>Firestore, Rules tab: paste <code>firebase/firestore.rules</code> from the project and Publish.</li>
+      </ol>
+    </div>
+
+    <div class="card step">
+      <h3>7. Connect the app to Firebase</h3>
+      <pre><code>cd ...\netguard_claude\app_claude
+flutterfire configure</code></pre>
+      <p>Choose <code>netguard-a991d</code>, tick only <b>android</b>, answer yes to overwrite <code>lib/firebase_options.dart</code>. It registered the app <code>com.example.netguard</code>. In <code>android\app\src\main\AndroidManifest.xml</code>, add <code>&lt;uses-permission android:name="android.permission.INTERNET"/&gt;</code> above <code>&lt;application</code>, and <code>android:usesCleartextTraffic="true"</code> inside that tag.</p>
+    </div>
+
+    <div class="card step">
+      <h3>8. Run the Python backend</h3>
+      <pre><code>cd ...\netguard_claude\backend
+python -m venv E:\mobileapplicationdevelopment\venv
+E:\mobileapplicationdevelopment\venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+python main.py --source simulate --auth none --host 0.0.0.0</code></pre>
+      <p>Expected last lines: <code>NetGuard backend: source=simulate auth=none port=8765</code>. Keep this window open. Check with <code>netstat -ano | findstr 8765</code> (should show <code>0.0.0.0:8765 LISTENING</code>) and open <code>http://127.0.0.1:8765/health</code> in a browser.</p>
+    </div>
+
+    <div class="card step">
+      <h3>9. Run the app on the phone</h3>
+      <ol>
+        <li>Phone: tap Build number 7 times, turn on USB debugging, plug in with a data cable, tap Allow.</li>
+        <li><code>flutter devices</code> should list the phone (here <code>V2146</code>).</li>
+        <li><code>flutter run</code>. The first build took about 11 minutes because Gradle and CMake download into E:.</li>
+        <li>In the app: register an account, then Settings, Remote PC, host = the laptop's IPv4 from <code>ipconfig</code> (<code>192.168.0.104</code>), port <code>8765</code>, Apply endpoints, Test Connection.</li>
+        <li>Firestore console, <code>users</code>, your document: change <code>role</code> from <code>user</code> to <code>owner</code> to unlock the Registered Users screen.</li>
+      </ol>
+    </div>
+  </section>
+
+  <section id="errors">
+    <h2>Errors and fixes</h2>
+    <p class="lede">In the order they appeared.</p>
+
+    <div class="card err"><h3>1. friendlyError is not defined<span>flutter run</span></h3>
+      <div class="row"><b>Message</b><div><code>The method 'friendlyError' isn't defined for the type 'AuthService'</code></div></div>
+      <div class="row"><b>Cause</b><div>The method is <code>static</code>, but the login and register screens called it on an instance.</div></div>
+      <div class="row"><b>Fix</b><div>Call <code>AuthService.friendlyError(e)</code> and import <code>services/auth_service.dart</code> in both screens.</div></div>
+    </div>
+
+    <div class="card err"><h3>2. CardTheme type mismatch<span>theme.dart</span></h3>
+      <div class="row"><b>Message</b><div><code>'CardTheme' can't be assigned to 'CardThemeData?'</code></div></div>
+      <div class="row"><b>Cause</b><div>Newer Flutter (3.47.6) changed the type that <code>ThemeData.cardTheme</code> expects.</div></div>
+      <div class="row"><b>Fix</b><div>Change <code>cardTheme: CardTheme(</code> to <code>cardTheme: CardThemeData(</code>.</div></div>
+    </div>
+
+    <div class="card err"><h3>3. App finished immediately on Chrome<span>flutter run -d chrome</span></h3>
+      <div class="row"><b>Cause</b><div>The project has no web support, and a browser cannot reach <code>ws://127.0.0.1</code> on the phone.</div></div>
+      <div class="row"><b>Fix</b><div>Target Android only: <code>flutter create . --platforms=android</code>, then run on a phone or emulator.</div></div>
+    </div>
+
+    <div class="card err"><h3>4. flutterfire not recognized<span>PowerShell</span></h3>
+      <div class="row"><b>Cause</b><div><code>dart pub global activate</code> installs into the pub cache <code>bin</code> folder, which was not on Path (and was on C:).</div></div>
+      <div class="row"><b>Fix</b><div>Set <code>PUB_CACHE</code> to E:, reinstall, and add <code>...\pub_cache\bin</code> to the User Path. Open a new window afterwards.</div></div>
+    </div>
+
+    <div class="card err"><h3>5. Terminal stuck on a "&gt;&gt;" prompt<span>PowerShell</span></h3>
+      <div class="row"><b>Cause</b><div>Several lines were pasted at once, so PowerShell waited for the end of a command. Config lines such as <code>org.gradle.jvmargs=...</code> were also typed into the terminal instead of into a file.</div></div>
+      <div class="row"><b>Fix</b><div>Ctrl+C, then run commands one at a time. File contents go into the file, not the terminal.</div></div>
+    </div>
+
+    <div class="card err"><h3>6. Access to the path is denied<span>mkdir on E:</span></h3>
+      <div class="row"><b>Message</b><div><code>mkdir : Access to the path 'npm_global' is denied</code></div></div>
+      <div class="row"><b>Cause</b><div>A normal PowerShell window was not allowed to create that new folder, even though earlier folders worked. Most likely Windows permissions or Controlled folder access.</div></div>
+      <div class="row"><b>Fix</b><div>Run PowerShell as Administrator, or create the folder in File Explorer. If it keeps happening, grant rights with <code>icacls "E:\mobileapplicationdevelopment" /grant "${env:USERNAME}:(OI)(CI)F" /T</code> or allow the tool in Controlled folder access.</div></div>
+    </div>
+
+    <div class="card err"><h3>7. Visual Studio not installed<span>flutter doctor</span></h3>
+      <div class="row"><b>Cause</b><div>Only needed for Windows desktop apps. VS Code is a different product and is what is used here.</div></div>
+      <div class="row"><b>Fix</b><div>Ignore it. Do not install Visual Studio (many GB).</div></div>
+    </div>
+
+    <div class="card err"><h3>8. Android licenses not accepted<span>flutter doctor</span></h3>
+      <div class="row"><b>Cause</b><div>The licenses command had not been run; the letter <code>y</code> was typed at a plain prompt ("y is not recognized").</div></div>
+      <div class="row"><b>Fix</b><div>Run <code>flutter doctor --android-licenses</code> and type <code>y</code> at each "Accept? (y/N)". The log said "All SDK package licenses accepted".</div></div>
+    </div>
+
+    <div class="card err"><h3>9. FlutterFire needs the Firebase CLI<span>flutterfire configure</span></h3>
+      <div class="row"><b>Message</b><div><code>Found 0 Firebase projects ... requires the official Firebase CLI</code></div></div>
+      <div class="row"><b>Fix</b><div>Install Node.js and <code>npm install -g firebase-tools</code>, then <code>firebase login</code>.</div></div>
+    </div>
+
+    <div class="card err"><h3>10. npm not recognized<span>PowerShell</span></h3>
+      <div class="row"><b>Cause</b><div>Node.js was not installed yet; npm ships with it.</div></div>
+      <div class="row"><b>Fix</b><div>Install the Node LTS from nodejs.org into <code>E:\mobileapplicationdevelopment\nodeJS</code>. The installer adds it to Path, so the location does not matter. Open a new window.</div></div>
+    </div>
+
+    <div class="card err"><h3>11. firebase projects:list failed<span>Firebase CLI</span></h3>
+      <div class="row"><b>Log</b><div><code>ConnectTimeoutError ... firebase.googleapis.com:443 (10000ms)</code></div></div>
+      <div class="row"><b>Cause</b><div>A network timeout to Google, not a project problem. <code>apps:list</code> worked a few minutes later.</div></div>
+      <div class="row"><b>Fix</b><div>Retry. If it repeats: <code>$env:NODE_OPTIONS = "--dns-result-order=ipv4first"</code>, another network, no VPN. The log file is <code>%USERPROFILE%\firebase-debug.log</code>. A npm warning that Node 26 is outside the supported 20/22/24 range was noted, Node 24 LTS is the fallback.</div></div>
+    </div>
+
+    <div class="card err"><h3>12. Gradle cannot create a lock file<span>flutter run</span></h3>
+      <div class="row"><b>Message</b><div><code>FileNotFoundException: ...gradle_home\wrapper\dists\gradle-9.3.1-all\...zip.lck (The system cannot find the path)</code></div></div>
+      <div class="row"><b>Cause</b><div>Same folder-permission problem as error 6: Gradle was not allowed to create its subfolders under <code>GRADLE_USER_HOME</code>.</div></div>
+      <div class="row"><b>Fix</b><div>Fix permissions (admin window or <code>icacls</code>) and rerun. The folder then existed ("already exists" on mkdir was good news) and the build continued.</div></div>
+    </div>
+
+    <div class="card err"><h3>13. Gradle daemon out of memory<span>flutter run</span></h3>
+      <div class="row"><b>Message</b><div><code>The paging file is too small for this operation to complete (errno=1455)</code>, later <code>Native memory allocation (malloc) failed</code></div></div>
+      <div class="row"><b>Cause</b><div>Flutter's template asks Gradle for <code>-Xmx8G</code>. Windows ran out of commit memory (RAM plus page file), and the page file lives on the nearly full C: drive.</div></div>
+      <div class="row"><b>Fix</b><div>Lower the request in <code>android\gradle.properties</code>, close heavy programs, and move the page file to E: and restart.
+<pre><code>org.gradle.jvmargs=-Xmx1536m -XX:MaxMetaspaceSize=384m -XX:ReservedCodeCacheSize=128m
+org.gradle.daemon=false</code></pre>
+Page file: Adjust the appearance and performance of Windows, Advanced, Virtual memory, untick automatic, E: custom size 8192 to 16384 MB.</div></div>
+    </div>
+
+    <div class="card err"><h3>14. JAVA_HOME invalid<span>gradlew</span></h3>
+      <div class="row"><b>Message</b><div><code>JAVA_HOME is set to an invalid directory: C:\Program Files\Java\jdk-17</code></div></div>
+      <div class="row"><b>Cause</b><div>An old variable pointed at a deleted Java. <code>flutter run</code> was not affected, manual <code>gradlew</code> was.</div></div>
+      <div class="row"><b>Fix</b><div><code>setx JAVA_HOME "E:\mobileapplicationdevelopment\Andriod\jbr"</code>. Run <code>.\gradlew</code> only inside the <code>android</code> folder. <code>.\gradlew --version</code> then printed Gradle 9.3.1 on JVM 25.0.3.</div></div>
+    </div>
+
+    <div class="card err"><h3>15. isPlaceholder not found<span>lib/main.dart</span></h3>
+      <div class="row"><b>Message</b><div><code>Member not found: 'isPlaceholder'</code></div></div>
+      <div class="row"><b>Cause</b><div><code>flutterfire configure</code> replaced the placeholder <code>firebase_options.dart</code>; the generated class has no <code>isPlaceholder</code>.</div></div>
+      <div class="row"><b>Fix</b><div>Remove that check from <code>main.dart</code>: just call <code>Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform)</code> inside a try/catch. The next build succeeded (<code>Built build\app\outputs\flutter-apk\app-debug.apk</code>).</div></div>
+    </div>
+
+    <div class="card err"><h3>16. Yellow-black overflow on the source badge<span>runtime</span></h3>
+      <div class="row"><b>Message</b><div><code>A RenderFlex overflowed by 39 pixels on the right</code> (source_badge.dart)</div></div>
+      <div class="row"><b>Cause</b><div>The badge text was wider than the available space on a narrow phone screen.</div></div>
+      <div class="row"><b>Fix</b><div>Wrap the label text in <code>Flexible</code> with <code>overflow: TextOverflow.ellipsis</code>. Fixed in the updated project zip.</div></div>
+    </div>
+
+    <div class="card err"><h3>17. Firestore PERMISSION_DENIED<span>registration</span></h3>
+      <div class="row"><b>Message</b><div><code>Write failed at users/&lt;uid&gt;: PERMISSION_DENIED, Missing or insufficient permissions</code></div></div>
+      <div class="row"><b>Cause</b><div>Production mode blocks everything until rules are published.</div></div>
+      <div class="row"><b>Fix</b><div>Paste <code>firebase/firestore.rules</code> into Firestore, Rules, and Publish. The <code>users</code> document then appeared with <code>role: "user"</code>.</div></div>
+    </div>
+
+    <div class="card err"><h3>18. Cannot connect to the backend<span>dashboard</span></h3>
+      <div class="row"><b>Messages</b><div><code>Connection refused ... 127.0.0.1</code>, later "no answer after 6 seconds" on Test Connection</div></div>
+      <div class="row"><b>Causes</b><div>1) Settings still held the default PC address <code>192.168.1.10</code> and the first attempt went to <code>127.0.0.1</code> while the source was "This phone". 2) After the address was fixed, <code>netstat -ano | findstr 8765</code> printed nothing: the backend was not running.</div></div>
+      <div class="row"><b>Fix</b><div>Use the laptop's real IPv4 (<code>192.168.0.104</code>), start the backend with <code>--host 0.0.0.0</code> and leave its window open, allow Python through the firewall on private networks, and keep phone and laptop on the same Wi-Fi.
+<pre><code>New-NetFirewallRule -DisplayName "NetGuard 8765" -Direction Inbound -Protocol TCP -LocalPort 8765 -Action Allow -Profile Any</code></pre>
+Test from the phone browser first: <code>http://192.168.0.104:8765/health</code>.</div></div>
+    </div>
+
+    <p class="lede">Harmless log noise that looked alarming: <code>OnBackInvokedCallback is not enabled</code>, <code>Ignoring header X-Firebase-Locale</code>, pip <code>Cache entry deserialization failed</code>, and the Java <code>restricted method</code> warnings.</p>
+  </section>
+
+  <section id="daily">
+    <h2>Daily commands</h2>
+    <div class="card step">
+      <h3>Terminal 1: backend</h3>
+      <pre><code>cd E:\mobileapplicationdevelopment\project\gpt_Project\NetGuard_Project_claude\netguard_claude\backend
+E:\mobileapplicationdevelopment\venv\Scripts\Activate.ps1
+python main.py --source simulate --auth none --host 0.0.0.0</code></pre>
+      <h3>Terminal 2: app (phone plugged in, USB debugging on)</h3>
+      <pre><code>cd E:\mobileapplicationdevelopment\project\gpt_Project\NetGuard_Project_claude\netguard_claude\app_claude
+flutter devices
+flutter run</code></pre>
+      <p>While <code>flutter run</code> is open: <code>r</code> hot reload, <code>R</code> hot restart, <code>q</code> quit.</p>
+    </div>
+
+    <div class="card step">
+      <h3>Backend modes</h3>
+      <div class="table-scroll"><table>
+        <thead><tr><th>Goal</th><th>Command</th><th>Needs</th></tr></thead>
+        <tbody>
+          <tr><td>Fake traffic</td><td><code>--source simulate --auth none</code></td><td>Nothing</td></tr>
+          <tr><td>Real laptop traffic</td><td><code>--source scapy --auth none</code></td><td>Npcap, Administrator PowerShell</td></tr>
+          <tr><td>Check Firebase login</td><td><code>--auth google-auth --project-id netguard-a991d</code></td><td>Same as above, token check untested</td></tr>
+          <tr><td>Backend on the phone</td><td>Termux, see <code>docs/termux_root.md</code></td><td>Root for packets, otherwise counters only. Untested.</td></tr>
+        </tbody>
+      </table></div>
+    </div>
+  </section>
+
+  <section id="open">
+    <h2>Still open</h2>
+    <div class="card">
+      <ul>
+        <li>Live charts on the phone were not confirmed yet. First step: <code>http://192.168.0.104:8765/health</code> in the phone browser while the backend runs.</li>
+        <li>Firebase token checking on the backend (<code>--auth google-auth</code>) has never been tried against a real token. If the app is rejected, run once with <code>--auth none</code> to separate a token problem from a network problem.</li>
+        <li>Saving snapshots to Firestore from the app, and the Owner screen after changing <code>role</code> to <code>owner</code>, are not tested.</li>
+        <li>The Termux backend on the phone is untested. The laptop is the reliable capture source. A laptop on normal Wi-Fi sees only its own traffic.</li>
+        <li>The Spark plan has daily free limits. Leave "Save snapshots to Firebase" off except for short tests, because it writes about one document per second.</li>
+        <li>The Flutter changes made after the first successful build (badge fix, Kbps/packets toggle, tappable topology map) are in the updated zip and have not been compiled yet.</li>
+      </ul>
+    </div>
+  </section>
+</div>

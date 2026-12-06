@@ -1,0 +1,337 @@
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+
+import '../models/app_settings.dart';
+import '../theme.dart';
+import '../models/pairing.dart';
+import '../services/app_services.dart';
+import '../services/connection_service.dart';
+import '../services/health_service.dart';
+import '../utils/setup_icons.dart';
+import '../widgets/section_card.dart';
+
+// Every option is saved at once (shared_preferences) and applied live.
+class SettingsScreen extends StatefulWidget {
+  const SettingsScreen({super.key});
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  final GlobalKey<FormState> addressForm = GlobalKey<FormState>();
+  late final TextEditingController hostController;
+  late final TextEditingController portController;
+
+  bool testing = false;
+  HealthResult? testResult;
+
+  AppSettings get settings => AppServices.settings.value;
+
+  @override
+  void initState() {
+    super.initState();
+    hostController = TextEditingController(text: settings.localHost);
+    portController = TextEditingController(text: settings.localPort.toString());
+  }
+
+  @override
+  void dispose() {
+    hostController.dispose();
+    portController.dispose();
+    super.dispose();
+  }
+
+  Future<void> update(AppSettings changed) async {
+    await AppServices.updateSettings(changed);
+    if (mounted) setState(() {});
+  }
+
+  Future<void> testConnection() async {
+    setState(() {
+      testing = true;
+      testResult = null;
+    });
+    String? token = await AppServices.auth.getIdToken();
+    HealthResult result = token == null
+        ? const HealthResult(ok: false, message: 'You are not signed in.')
+        : await AppServices.health.check(settings, token);
+    if (!mounted) return;
+    setState(() {
+      testing = false;
+      testResult = result;
+    });
+  }
+
+  Future<void> saveLocalAddress() async {
+    if (!(addressForm.currentState?.validate() ?? false)) return;
+    await update(settings.copyWith(
+      localHost: hostController.text.trim(),
+      localPort: int.parse(portController.text.trim()),
+    ));
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Address saved.')));
+    }
+  }
+
+  Future<bool> confirm(String title, String text, String action) async {
+    bool? sure = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: Text(text),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(action)),
+        ],
+      ),
+    );
+    return sure ?? false;
+  }
+
+  Future<void> resetAll() async {
+    if (!await confirm('Reset settings?', 'Interval, charts, table size, theme and addresses go back to '
+        'their defaults. Your chosen setup stays.', 'Reset')) {
+      return;
+    }
+    await AppServices.resetSettings();
+    if (!mounted) return;
+    hostController.text = settings.localHost;
+    portController.text = settings.localPort.toString();
+    if (mounted) setState(() => testResult = null);
+  }
+
+  Future<void> forgetDeviceTypes() async {
+    if (!await confirm('Forget device types?', 'All types you set by hand go back to the backend\'s guess.',
+        'Forget')) {
+      return;
+    }
+    await AppServices.deviceTypeStore.clearAll();
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    TextTheme text = Theme.of(context).textTheme;
+    ColorScheme colors = Theme.of(context).colorScheme;
+    AppSettings s = settings;
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Settings')),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 720),
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              // ---- connection ----
+              SectionCard(
+                icon: Icons.hub_outlined,
+                title: 'Connection',
+                children: [
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(setupIcon(s.setup), color: colors.primary),
+                    title: Text(s.sourceLabel),
+                    subtitle: Text(s.hasAddress ? s.addressLabel : 'Not paired yet'),
+                  ),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      FilledButton.tonalIcon(
+                        onPressed: testing || !s.hasAddress ? null : testConnection,
+                        icon: testing
+                            ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                            : const Icon(Icons.network_check),
+                        label: const Text('Test connection'),
+                      ),
+                      if (s.setup == RunSetup.laptopWifi)
+                        OutlinedButton.icon(
+                          onPressed: () => context.go('/pair'),
+                          icon: const Icon(Icons.qr_code_scanner),
+                          label: const Text('Pair again'),
+                        ),
+                      OutlinedButton.icon(
+                        onPressed: () => context.go('/setup'),
+                        icon: const Icon(Icons.swap_horiz),
+                        label: const Text('Change setup'),
+                      ),
+                    ],
+                  ),
+                  if (testResult != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(testResult!.ok ? Icons.check_circle : Icons.error_outline,
+                              size: 18, color: testResult!.ok ? context.good : colors.error),
+                          const SizedBox(width: 8),
+                          Expanded(child: Text(testResult!.message, style: text.bodySmall)),
+                        ],
+                      ),
+                    ),
+                  if (s.setup.isLocal)
+                    Theme(
+                      data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+                      child: ExpansionTile(
+                        tilePadding: EdgeInsets.zero,
+                        title: Text('Backend address on this device', style: text.bodyMedium),
+                        subtitle: Text('Only change this if you started the backend on another port',
+                            style: text.bodySmall),
+                        children: [
+                          Form(
+                            key: addressForm,
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  flex: 3,
+                                  child: TextFormField(
+                                    controller: hostController,
+                                    decoration: const InputDecoration(labelText: 'Host', isDense: true),
+                                    validator: validateHost,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  flex: 2,
+                                  child: TextFormField(
+                                    controller: portController,
+                                    decoration: const InputDecoration(labelText: 'Port', isDense: true),
+                                    keyboardType: TextInputType.number,
+                                    validator: validatePort,
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: 'Save address',
+                                  onPressed: saveLocalAddress,
+                                  icon: const Icon(Icons.save_outlined),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+
+              // ---- live data ----
+              SectionCard(
+                icon: Icons.speed,
+                title: 'Live data',
+                children: [
+                  Text('Update interval (shared with the backend)', style: text.bodyMedium),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (double value in AppSettings.intervalChoices)
+                        ChoiceChip(
+                          label: Text('${value % 1 == 0 ? value.toInt() : value} s'),
+                          selected: s.intervalSec == value,
+                          onSelected: (_) => update(s.copyWith(intervalSec: value)),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Text('Rows kept in the packet table', style: text.bodyMedium),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (int rows in AppSettings.rowChoices)
+                        ChoiceChip(
+                          label: Text('$rows'),
+                          selected: s.maxRows == rows,
+                          onSelected: (_) => update(s.copyWith(maxRows: rows)),
+                        ),
+                    ],
+                  ),
+                  if (AppServices.traffic.status == ConnectionStatus.connected)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 14),
+                      child: OutlinedButton.icon(
+                        onPressed: () {
+                          AppServices.traffic.clearCharts();
+                          ScaffoldMessenger.of(context)
+                              .showSnackBar(const SnackBar(content: Text('Charts cleared.')));
+                        },
+                        icon: const Icon(Icons.cleaning_services_outlined),
+                        label: const Text('Clear charts and tables'),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+
+              // ---- look ----
+              SectionCard(
+                icon: Icons.palette_outlined,
+                title: 'Appearance',
+                children: [
+                  Text('Theme', style: text.bodyMedium),
+                  const SizedBox(height: 6),
+                  SegmentedButton<ThemeChoice>(
+                    segments: const [
+                      ButtonSegment(value: ThemeChoice.system, label: Text('System'), icon: Icon(Icons.brightness_auto)),
+                      ButtonSegment(value: ThemeChoice.light, label: Text('Light'), icon: Icon(Icons.light_mode)),
+                      ButtonSegment(value: ThemeChoice.dark, label: Text('Dark'), icon: Icon(Icons.dark_mode)),
+                    ],
+                    selected: {s.theme},
+                    onSelectionChanged: (value) => update(s.copyWith(theme: value.first)),
+                  ),
+                  const SizedBox(height: 14),
+                  Text('Protocols chart', style: text.bodyMedium),
+                  const SizedBox(height: 6),
+                  SegmentedButton<ChartType>(
+                    segments: const [
+                      ButtonSegment(value: ChartType.pie, label: Text('Pie'), icon: Icon(Icons.pie_chart_outline)),
+                      ButtonSegment(value: ChartType.stackedBar, label: Text('Stacked bars'), icon: Icon(Icons.bar_chart)),
+                    ],
+                    selected: {s.chartType},
+                    onSelectionChanged: (value) => update(s.copyWith(chartType: value.first)),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+
+              // ---- data on this device ----
+              SectionCard(
+                icon: Icons.storage_outlined,
+                title: 'Data on this device',
+                children: [
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Device types set by hand'),
+                    subtitle: Text('${AppServices.deviceTypeStore.count} saved'),
+                    trailing: TextButton(
+                      onPressed: AppServices.deviceTypeStore.count == 0 ? null : forgetDeviceTypes,
+                      child: const Text('Forget'),
+                    ),
+                  ),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Reset settings'),
+                    subtitle: const Text('Back to the defaults; the chosen setup stays'),
+                    trailing: TextButton(onPressed: resetAll, child: const Text('Reset')),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'NetGuard Mobile 2.0. Watch only networks you own or have permission to monitor.',
+                textAlign: TextAlign.center,
+                style: text.bodySmall?.copyWith(color: colors.onSurfaceVariant),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
