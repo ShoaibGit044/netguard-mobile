@@ -40,6 +40,18 @@ def test_real_websocket_stream_and_interval(server):
                 if m["type"] == "snapshot" and m["interval_sec"] == 0.5: fast.append(m)
             gaps = [fast[i + 1]["timestamp"] - fast[i]["timestamp"] for i in range(2)]
             assert all(0.3 < g < 0.8 for g in gaps), gaps          # now about 0.5 s apart
+            # IDS: the hello names the engines, every snapshot has an ids object, get_alerts answers
+            assert set(hello["ids_capabilities"]) >= {"enabled", "rules", "signature", "anomaly"}
+            ids = fast[-1]["ids"]
+            assert ids["enabled"] is True and ids["status"] in ("warming_up", "active")
+            assert ids["warmup_target"] == 60 and isinstance(ids["new_alerts"], list)
+            assert all(p["alert_ids"] == [] or p["alert_ids"] for p in fast[-1]["packets"])
+            await ws.send(json.dumps({"action": "get_alerts"}))
+            while True:
+                m = json.loads(await asyncio.wait_for(ws.recv(), 4))
+                if m["type"] == "alerts":
+                    break
+            assert isinstance(m["alerts"], list)
     asyncio.run(run())
 
 

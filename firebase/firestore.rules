@@ -77,10 +77,23 @@ service cloud.firestore {
             && place.accuracyM is number && place.accuracyM >= 0);
     }
 
+    // IDS numbers of a session: optional (older app builds and backends do not send them),
+    // whole numbers from 0 to 1,000,000, and never more high alerts than alerts.
+    // Only these two counts are stored, never the alerts themselves.
+    function validAlertCounts(d) {
+      return d.keys().hasAll(['alertCount', 'highAlertCount']) == d.keys().hasAny(['alertCount', 'highAlertCount'])
+        && (!d.keys().hasAny(['alertCount'])
+            || (d.alertCount is int && d.alertCount >= 0 && d.alertCount <= 1000000
+                && d.highAlertCount is int && d.highAlertCount >= 0
+                && d.highAlertCount <= d.alertCount));
+    }
+
     function validSession(d) {
       return d.keys().hasOnly(['name', 'note', 'setup', 'startedAt', 'endedAt', 'durationSec',
                                'totalBytes', 'totalPackets', 'avgKbps', 'peakKbps', 'deviceCount',
-                               'protocols', 'topTalkers', 'location', 'createdAt', 'updatedAt'])
+                               'protocols', 'topTalkers', 'location', 'createdAt', 'updatedAt',
+                               'alertCount', 'highAlertCount'])
+        && validAlertCounts(d)
         && d.keys().hasAll(['name', 'note', 'setup', 'startedAt', 'endedAt', 'durationSec',
                             'totalBytes', 'totalPackets', 'avgKbps', 'peakKbps', 'deviceCount',
                             'protocols', 'topTalkers', 'location', 'createdAt', 'updatedAt'])

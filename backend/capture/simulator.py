@@ -6,7 +6,7 @@ import threading
 import time
 from typing import Callable, Optional
 
-from models import PacketEvent
+from models import ArpEvent, PacketEvent
 from protocols import classify, describe
 
 GATEWAY = ("192.168.1.1", "aa:aa:aa:aa:aa:01")
@@ -14,6 +14,8 @@ DEVICES = [("192.168.1.10", "bb:bb:bb:bb:bb:10"), ("192.168.1.23", "bb:bb:bb:bb:
            ("192.168.1.37", "bb:bb:bb:bb:bb:37"), ("192.168.1.50", "bb:bb:bb:bb:bb:50")]
 SERVERS = ["142.250.185.78", "151.101.1.69", "104.16.132.229", "31.13.65.36", "8.8.8.8"]
 # (transport, destination port, weight)
+ATTACK_KINDS = ("portscan", "synflood", "signature", "arpspoof")
+ATTACKER = ("192.168.1.66", "66:66:66:66:66:66")   # a made-up device on the fake network
 TRAFFIC_MIX = [("tcp", 443, 40), ("udp", 443, 10), ("udp", 53, 15), ("tcp", 80, 8),
                ("tcp", 22, 3), ("icmp", None, 4), ("udp", 5000, 6), ("tcp", 8000, 4)]
 
@@ -75,6 +77,52 @@ class Simulator:
             window=65535 if transport == "tcp" else None,
             raw_hex=fake_frame(src_mac, dst_mac, src, dst, transport, a_port, b_port, ttl, flags, length).hex(),
         )
+
+    # ---- fake attacks for the IDS demo (simulate_attack, only in simulation mode) ----
+    def attack_events(self, kind: str, round_no: int = 0) -> list:
+        """Packets that look like one attack on the fake network.
+
+        round_no picks another victim each time, so pressing the button again
+        inside the IDS cooldown (60 s) still shows a new alert."""
+        if kind not in ATTACK_KINDS:
+            raise ValueError(f"kind must be one of: {', '.join(ATTACK_KINDS)}")
+        now = time.time()
+        victim_ip, victim_mac = DEVICES[round_no % len(DEVICES)]
+        attacker_ip = f"192.168.1.{66 + round_no % 100}"
+        attacker_mac = ATTACKER[1]
+
+        def tcp(i, src, dst, sport, dport, flags, payload=None, length=60):
+            return PacketEvent(ts=now + i * 0.002, src=src, dst=dst, proto=classify("tcp", sport, dport),
+                               length=length + len(payload or b""), sport=sport, dport=dport,
+                               src_mac=attacker_mac, dst_mac=victim_mac, ttl=64, flags=flags,
+                               info=describe("tcp", sport, dport, flags, length), ip_version=4,
+                               payload=payload)
+
+        if kind == "portscan":                       # like "nmap <ip>": SYN to 30 different ports
+            return [tcp(i, attacker_ip, victim_ip, 50000, port, "S")
+                    for i, port in enumerate([21, 22, 23, 25, 53, 80, 110, 135, 139, 143, 443, 445, 993,
+                                              995, 1433, 1723, 3306, 3389, 5432, 5900, 6379, 8000,
+                                              8080, 8443, 9000, 9200, 11211, 27017, 5000, 7000])]
+        if kind == "synflood":                       # 250 SYN from made-up addresses in half a second
+            return [tcp(i, f"10.{i % 7}.{i % 13}.{i % 250 + 1}", victim_ip, 1024 + i, 80, "S")
+                    for i in range(250)]
+        if kind == "signature":                      # an SQL injection and the EICAR test file over HTTP
+            from ids.signature_scanner import load_default_signatures
+            eicar = next(s for s in load_default_signatures() if s["name"] == "eicar_test_file")
+            test_file = bytes.fromhex("".join(eicar["patterns"][0]["hex_parts"]))   # joined only here
+            return [
+                tcp(0, attacker_ip, victim_ip, 51000, 8000, "PA",
+                    b"GET /?id=1%27%20OR%201=1-- HTTP/1.1\r\nHost: " + victim_ip.encode() + b"\r\n\r\n"),
+                tcp(1, victim_ip, attacker_ip, 8000, 51000, "PA",
+                    b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\n" + test_file),
+            ]
+        # arpspoof: the real owner of an address answers ARP, then the attacker claims the same address
+        spoofed_ip, real_mac = ([GATEWAY] + DEVICES)[round_no % (len(DEVICES) + 1)]
+        return [
+            ArpEvent(ts=now, op="reply", sender_ip=spoofed_ip, sender_mac=real_mac, target_ip=victim_ip),
+            ArpEvent(ts=now + 0.5, op="reply", sender_ip=spoofed_ip, sender_mac=attacker_mac,
+                     target_ip=victim_ip),
+        ]
 
     def _run(self) -> None:
         # the router announces itself now and then (like DHCP / DNS replies)

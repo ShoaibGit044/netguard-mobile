@@ -1,5 +1,4 @@
 <title>NetGuard Setup Log</title>
-<meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;700&display=swap">
 <style>
 /* Layout: one calm reading column; a sticky chip row jumps between the five parts. Dark first, light as the alternate. */
@@ -108,7 +107,7 @@ th { color: var(--muted); font-weight: 500; font-size: 0.78rem; text-transform: 
 
     <div class="card step">
       <h3>1. Check the Flutter project</h3>
-      <pre><code>cd E:\mobileapplicationdevelopment\project\gpt_Project\NetGuard_Project_claude\netguard_claude\app_claude
+      <pre><code>cd E:\mobileapplicationdevelopment\project\NetGuard_Project\netguard_code\netguard\app
 flutter pub get
 flutter create . --platforms=android</code></pre>
       <p><code>flutter create .</code> adds the <code>android/</code> folder and leaves <code>lib/</code> alone. The project targets Android only, so web and Windows are not used.</p>
@@ -169,14 +168,14 @@ firebase login</code></pre>
 
     <div class="card step">
       <h3>7. Connect the app to Firebase</h3>
-      <pre><code>cd ...\netguard_claude\app_claude
+      <pre><code>cd ...\netguard\app
 flutterfire configure</code></pre>
       <p>Choose <code>netguard-a991d</code>, tick only <b>android</b>, answer yes to overwrite <code>lib/firebase_options.dart</code>. It registered the app <code>com.example.netguard</code>. In <code>android\app\src\main\AndroidManifest.xml</code>, add <code>&lt;uses-permission android:name="android.permission.INTERNET"/&gt;</code> above <code>&lt;application</code>, and <code>android:usesCleartextTraffic="true"</code> inside that tag.</p>
     </div>
 
     <div class="card step">
       <h3>8. Run the Python backend</h3>
-      <pre><code>cd ...\netguard_claude\backend
+      <pre><code>cd ...\netguard\backend
 python -m venv E:\mobileapplicationdevelopment\venv
 E:\mobileapplicationdevelopment\venv\Scripts\Activate.ps1
 pip install -r requirements.txt
@@ -313,11 +312,11 @@ Test from the phone browser first: <code>http://192.168.0.104:8765/health</code>
     <h2>Daily commands</h2>
     <div class="card step">
       <h3>Terminal 1: backend</h3>
-      <pre><code>cd E:\mobileapplicationdevelopment\project\gpt_Project\NetGuard_Project_claude\netguard_claude\backend
+      <pre><code>cd E:\mobileapplicationdevelopment\project\NetGuard_Project\netguard_code\netguard\backend
 E:\mobileapplicationdevelopment\venv\Scripts\Activate.ps1
 python main.py --source simulate --auth none --host 0.0.0.0</code></pre>
       <h3>Terminal 2: app (phone plugged in, USB debugging on)</h3>
-      <pre><code>cd E:\mobileapplicationdevelopment\project\gpt_Project\NetGuard_Project_claude\netguard_claude\app_claude
+      <pre><code>cd E:\mobileapplicationdevelopment\project\NetGuard_Project\netguard_code\netguard\app
 flutter devices
 flutter run</code></pre>
       <p>While <code>flutter run</code> is open: <code>r</code> hot reload, <code>R</code> hot restart, <code>q</code> quit.</p>

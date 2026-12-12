@@ -7,15 +7,21 @@ NetGuard is checked at three levels. The first two run automatically on every pu
 
 | Suite | Where | What it covers | Command |
 |---|---|---|---|
-| Backend | `backend/tests` (79 tests) | capture parsing, protocols, snapshots, in/out counts, filter, capture on/off, device guesses, token check, WebSocket API, pairing QR, web hosting, command line | `cd backend && python -m pytest -q` |
-| App logic | `app_claude/test/unit` | 30 real backend snapshots: parsing, bad data, history, charts, matrix, topology, packet filter, talkers sorting, settings and addresses, sessions, pairing codes, form checks, IP lookup parsing, formatting | `flutter test test/unit` |
-| App screens | `app_claude/test/widget` | packet details layers and hex dump, heatmap size switch, top talkers sorting, setup choice and navigation, light/dark themes, startup error screen | `flutter test test/widget` |
-| Firestore rules | `firebase/tests` | every allow and deny rule for users and sessions | `cd firebase/tests && npm install && npm test` |
+| Backend | `backend/tests` (146 tests) | capture parsing, protocols, snapshots, in/out counts, filter, capture on/off, device guesses ("This computer"), real/fake source switch, token check, WebSocket API, pairing QR, web hosting, command line; IDS: every header rule on made-up attacks and quiet on normal traffic, cooldown and memory limit, signatures with `re` and yara-x (EICAR, SQL injection ...), payload never in the JSON, rate limit and full queue, anomaly warm-up, 0..1 score, alarm after 3 bad intervals, resets, z-score alone, `simulate_attack`, start-up with every optional library blocked | `cd backend && python -m pytest -q` |
+| App logic | `app/test/unit` | 30 real backend snapshots: parsing, bad data, history, charts, matrix, topology, packet filter, talkers sorting, settings and addresses, sessions, pairing codes, form checks, IP lookup parsing, formatting, real/fake source messages; IDS fields with and without `ids`, alert list limits, red-ring rule, alert counts in sessions | `flutter test test/unit` |
+| App screens | `app/test/widget` | packet details layers and hex dump, heatmap size switch, top talkers sorting, setup choice and navigation, light/dark themes, startup error screen, Alerts page (list, filter, details, empty states), Home IDS card | `flutter test test/widget` |
+| Firestore rules | `firebase/tests` (21 tests) | every allow and deny rule for users and sessions, including the two IDS counts | `cd firebase/tests && npm install && npm test` (on this laptop with the Java TEMP fix) |
+
+The optional IDS libraries are not installed in CI. The yara-x tests are then skipped and the built-in
+engines are tested instead (checked on 2026-12-12 in a fresh venv with only `requirements.txt`: 139 passed, 1 skipped). Locally (Python 3.14) yara-x, scikit-learn and PyOD are installed;
+yara-python has no Python 3.14 wheel.
 | Static checks | whole app | `flutter analyze` with the lint rules in `analysis_options.yaml` | `flutter analyze` |
 
 ## 2. Build checks (CI)
 
 - `flutter build apk --debug` and `flutter build web --release` must succeed.
+- Before a demo, also build the phone app with `flutter build apk --release`
+  (`app/build/app/outputs/flutter-apk/app-release.apk`).
 - The APK and the web build are kept as downloadable artifacts of each CI run.
 
 ## 3. Manual tests on devices
@@ -44,6 +50,18 @@ Mark each row Pass/Fail with the date and device.
 | M18 | 1 | Rooted phone: `bash scripts/start_termux.sh`, app setup "This phone" | Connected, own traffic visible |
 | M19 | any | Backend with `--auth google-auth`, app signed in | connects; a wrong project id gives 401 in Test connection |
 | M20 | 2 | Laptop with Ethernet and Wi-Fi: `--list-ifaces`, start with `-Iface` | charts show the chosen card's traffic |
+| M21 | 3 | Home > Traffic source: Real traffic, open a website, then Topology | the laptop shows as "This computer (runs NetGuard)" with the router and real servers |
+| M22 | any | Home > Traffic source: Fake (test), then back to Real traffic | charts restart each time; the amber "Fake traffic" strip shows on every page only in fake mode |
+| M23 | any | Two apps connected (phone and browser), switch the source on one | the other app switches too |
+| M24 | any | Backend on a computer without Npcap, tap Real traffic | red reason under the toggle; fake traffic keeps running |
+| M25 | any | Fake traffic, Settings > Port scan | Alerts page: "Port scan", HIGH, tagged Simulated; red ring on the fake attacker in Topology |
+| M26 | any | Fake traffic, press each of the four test attacks | four alert types, all Simulated; SQL injection and EICAR for the signature button |
+| M27 | 2 | Real traffic, wait 1 minute | Home IDS card goes from "Learning normal traffic: n of 60" to "Active" |
+| M28 | 2 | Real traffic, second device runs `nmap <laptop ip>` (docs/ids_demo.md) | "Port scan" alert without the Simulated tag, source = second device |
+| M29 | 2 | Real traffic, `python -m http.server 8000` on the laptop, `curl` with `' OR 1=1` from the second device | "SQL injection" alert (signature layer) |
+| M30 | 2 | Real traffic, Settings > Re-learn normal traffic | IDS card goes back to learning |
+| M31 | any | Real traffic, look at Settings | no test attack buttons, only the note about docs/ids_demo.md |
+| M32 | any | Save a session after some alerts | session shows "n alerts"; Firestore document has `alertCount` and `highAlertCount` (needs the new rules deployed) |
 
 ## Performance targets
 

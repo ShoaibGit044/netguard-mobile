@@ -3,6 +3,7 @@
 The project `netguard-a991d` (Spark, free plan) is already set up: Email/Password sign-in, Firestore in
 `asia-south1`, and an account with `role: owner`. The current `firestore.rules` were deployed on
 2026-12-06; before that the live rules were older and refused "Save session" with `permission-denied`.
+**Version 2.1 (12 December 2026, IDS) changed the rules again: they must be deployed once more** (see below).
 Deploy again after every change to the rules file (step 1 below). This page lists what each part is for,
 what changed in version 2, and how to check that everything still works.
 
@@ -19,6 +20,23 @@ Raw snapshots are no longer written to Firestore (the old `traffic_snapshots` co
 "Save snapshots" switch are gone). Sessions store a short summary instead: far fewer writes on the free plan,
 and no packet contents in the cloud.
 
+## Things to do after updating to version 2.1 (intrusion detection)
+
+Only the Firestore rules changed. Saved sessions may now carry two IDS numbers, `alertCount` and
+`highAlertCount` (never the alerts themselves). The rules accept them only both together, as whole numbers
+from 0 to 1,000,000, with `highAlertCount` not more than `alertCount`, and they cannot be edited later.
+
+1. **Deploy the rules.** In the `firebase/` folder:
+
+       firebase deploy --only firestore:rules --project netguard-a991d
+
+   Or open Firestore > Rules in the console, paste `firestore.rules`, press Publish.
+   Until this is done, the new app gets `permission-denied` when it saves a session while the IDS runs.
+2. Nothing else changes: Authentication, `firebase_options.dart`, `google-services.json`, the indexes,
+   existing accounts, the Owner role and old sessions (they simply have no alert counts) stay as they are.
+3. Check: save a session after a few alerts (fake mode, Settings > Port scan). Firestore > users > your uid >
+   sessions shows the new document with `alertCount` and `highAlertCount`.
+
 ## Things to do after updating to version 2
 
 1. **Publish the new rules** (they add `sessions` and close `traffic_snapshots`). In the `firebase/` folder:
@@ -27,7 +45,7 @@ and no packet contents in the cloud.
        firebase deploy --only firestore
 
    Or open Firestore > Rules in the console, paste `firestore.rules`, press Publish.
-2. **Register the web app** for setup 3 (and keep Android). In `app_claude`:
+2. **Register the web app** for setup 3 (and keep Android). In `app`:
 
        flutterfire configure        # choose netguard-a991d, tick android AND web, overwrite: yes
 
@@ -51,7 +69,7 @@ and no packet contents in the cloud.
 
 `firebase/tests/rules.test.mjs` checks every rule against the Firestore emulator (no real data touched):
 profiles (own only, never owner, display name only), Owner listing, and sessions (own only, field types and
-limits, only name/note editable). They run in GitHub Actions on every push, or locally:
+limits, only name/note editable, the IDS alert counts). 21 tests, all passing on 2026-12-12. They run in GitHub Actions on every push, or locally:
 
     cd firebase/tests
     npm install
@@ -63,5 +81,6 @@ limits, only name/note editable). They run in GitHub Actions on every push, or l
 * Only the Owner (role set by hand in the console) can list all users.
 * A user can create, read, rename and delete only their own sessions. A session must have the exact
   fields the app writes, a name of 1 to 60 characters, a note up to 500, at most 5 top talkers and
-  10 protocols, and a location inside valid latitude/longitude. The numbers cannot be edited later.
+  10 protocols, a location inside valid latitude/longitude, and optionally the two IDS alert counts.
+  The numbers cannot be edited later.
 * Everything else is closed.

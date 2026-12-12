@@ -3,12 +3,13 @@
 The three supported setups (scripts/ has a ready start script for each):
     1  rooted phone   app + backend on one phone (Termux)   --host 127.0.0.1
     2  laptop + phone backend on laptop, app on phone        --host 0.0.0.0  (scan the QR at /pair)
-    3  laptop only    backend serves the web app             --host 127.0.0.1 --web-dir ../app_claude/build/web
+    3  laptop only    backend serves the web app             --host 127.0.0.1 --web-dir ../app/build/web
 
 Examples
     python main.py --source simulate --auth none                  # quick test, fake traffic
     python main.py --auth google-auth --project-id netguard-a991d # real capture, real login check
     python main.py --list-ifaces                                  # which network cards can be captured
+    python main.py --ids off                                      # no intrusion detection
 """
 import argparse
 import asyncio
@@ -26,15 +27,36 @@ from starlette.websockets import WebSocketDisconnect
 from auth import AuthError, Verifier, build_verifier
 from config import Config, PROTOCOL_VERSION
 from discovery import EndpointRegistry
+from ids import IdsEngine
 import netinfo
 import pairing_page
+from capture.switcher import SourceSwitcher
 from snapshot import SnapshotBuilder
 from streaming import StreamHub
 
 
 def make_source(config: Config, builder: SnapshotBuilder):
-    """Pick the capture source. 'auto' tries scapy first, then /proc/net."""
-    source = config.source
+    """Pick the capture source from --source, wired straight to the builder."""
+    mode = "simulate" if config.source == "simulate" else "real"
+    return source_factory(config)(mode, builder.add_packet, builder.add_bytes_only)
+
+
+def source_factory(config: Config):
+    """Returns factory(mode, on_packet, on_bytes) for the source switcher.
+
+    'real' uses --source scapy / procnet when given, else tries scapy first, then /proc/net.
+    'simulate' makes fake traffic.
+    """
+    def factory(mode, on_packet, on_bytes):
+        if mode == "simulate":
+            from capture.simulator import Simulator
+            return Simulator(on_packet)
+        source = config.source if config.source in ("scapy", "procnet") else "auto"
+        return _real_source(source, config, on_packet, on_bytes)
+    return factory
+
+
+def _real_source(source: str, config: Config, on_packet, on_bytes):
     if source == "auto":
         from capture.scapy_capture import can_sniff
         from capture.proc_net_capture import can_read_proc_net
@@ -47,28 +69,38 @@ def make_source(config: Config, builder: SnapshotBuilder):
                                "or use --source simulate for fake data.")
     if source == "scapy":
         from capture.scapy_capture import ScapyCapture
-        return ScapyCapture(builder.add_packet, iface=config.iface)
+        return ScapyCapture(on_packet, iface=config.iface)
     if source == "procnet":
         from capture.proc_net_capture import ProcNetCapture
-        return ProcNetCapture(builder.add_packet, builder.add_bytes_only)
-    if source == "simulate":
-        from capture.simulator import Simulator
-        return Simulator(builder.add_packet)
+        return ProcNetCapture(on_packet, on_bytes)
     raise RuntimeError(f"unknown source: {source}")
 
 
 def create_app(config: Config, verifier: Verifier, source=None) -> FastAPI:
     registry = EndpointRegistry()
     builder = SnapshotBuilder(registry, max_packets=config.max_packets)
-    capture = source if source is not None else make_source(config, builder)
-    # a custom source (tests) must be wired to the builder by the caller
+    # The switcher holds the source in use; the app can swap real <-> fake traffic.
+    # In real mode the laptop's own addresses are shown as "This computer".
+    # A custom source (tests) must be wired to the builder by the caller.
+    capture = SourceSwitcher(
+        builder, source_factory(config),
+        own_ips=netinfo.own_ip_addresses() if source is None else (),
+        capture=source,
+        mode="simulate" if config.source == "simulate" else "real")
+    # Intrusion detection: sees every packet the builder gets (also ARP), see ids/__init__.py
+    ids = IdsEngine(enabled=config.ids, model=config.ids_model, rules_dir=config.rules_dir,
+                    warmup=config.ids_warmup)
+    ids.source_name = lambda: capture.name
+    ids.tag_packet = builder.tag_packet
+    builder.ids = ids if config.ids else None
     hub_holder = {}
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        hub = StreamHub(builder, lambda: capture.name, config.interval_sec)
+        hub = StreamHub(builder, lambda: capture.name, config.interval_sec, switcher=capture, ids=ids)
         hub_holder["hub"] = hub
         app.state.hub = hub
+        ids.start()
         capture.start()
         hub.start()
         try:
@@ -76,11 +108,13 @@ def create_app(config: Config, verifier: Verifier, source=None) -> FastAPI:
         finally:
             await hub.stop()
             capture.stop()
+            ids.stop()
 
     app = FastAPI(title="NetGuard backend", version=str(PROTOCOL_VERSION), lifespan=lifespan)
     app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
     app.state.builder = builder
     app.state.capture = capture
+    app.state.ids = ids
 
     async def check_token(token: Optional[str]):
         # firebase verification may use the network, so keep it off the event loop
@@ -99,10 +133,12 @@ def create_app(config: Config, verifier: Verifier, source=None) -> FastAPI:
             "status": "ok",
             "version": PROTOCOL_VERSION,
             "source": capture.name,
+            "mode": capture.mode,                 # "real" or "simulate"
             "auth": verifier.name,
             "interval_sec": hub.interval_sec if hub else config.interval_sec,
             "clients": len(hub.clients) if hub else 0,
             "capture_error": capture.error,
+            "ids_capabilities": ids.capabilities(with_stats=True),   # engines, bad rule files, scan counts
         }
 
     def pairing_hosts():
@@ -186,11 +222,19 @@ def parse_args(argv=None) -> Config:
     parser.add_argument("--web-dir", default=None, help="serve this Flutter web build at / (setup 3)")
     parser.add_argument("--no-qr", action="store_true", help="do not print the pairing QR code")
     parser.add_argument("--list-ifaces", action="store_true", help="list network cards and exit")
+    parser.add_argument("--ids", choices=["on", "off"], default="on", help="intrusion detection (default on)")
+    parser.add_argument("--ids-model", choices=["auto", "pyod", "sklearn", "zscore"], default="auto",
+                        help="anomaly engine; auto = PyOD, then scikit-learn, then built-in z-score")
+    parser.add_argument("--rules-dir", default=None, help="folder with extra .yar rules (default backend/rules)")
+    parser.add_argument("--ids-warmup", type=int, default=60,
+                        help="intervals with traffic the anomaly layer learns from (default 60)")
     args = parser.parse_args(argv)
     config = Config(host=args.host, port=args.port, source=args.source, iface=args.iface,
                     interval_sec=args.interval, auth=args.auth,
                     service_account=args.service_account, project_id=args.project_id,
-                    web_dir=args.web_dir, show_qr=not args.no_qr, list_ifaces=args.list_ifaces)
+                    web_dir=args.web_dir, show_qr=not args.no_qr, list_ifaces=args.list_ifaces,
+                    ids=args.ids == "on", ids_model=args.ids_model, rules_dir=args.rules_dir,
+                    ids_warmup=args.ids_warmup)
     return config
 
 
@@ -241,6 +285,7 @@ def main(argv=None) -> None:
         print("WARNING: --auth none. Anyone who can reach this port can read the stream.")
     print(f"NetGuard backend: source={app.state.capture.name} auth={verifier.name} "
           f"port={config.port} interval={config.interval_sec}s")
+    print(app.state.ids.summary())
     iface = getattr(app.state.capture, "iface_label", None)
     if iface:
         print(f"Capturing on: {iface}   (see --list-ifaces)")

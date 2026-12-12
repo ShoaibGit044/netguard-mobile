@@ -51,7 +51,8 @@ Use NetGuard only on networks you own or have permission to monitor.
 
    - It checks Administrator rights and Npcap, adds the firewall rule for port 8765 once,
      and starts the backend with real capture and the Firebase login check.
-   - Add `-Simulate` for fake traffic, or `-NoAuth` to skip the login check while testing.
+   - Add `-Simulate` to start with fake traffic, or `-NoAuth` to skip the login check while testing.
+   - Real or fake traffic can also be switched later in the app: Home > **Traffic source**.
 2. On the laptop open **http://localhost:8765/pair**. It shows a QR code with the laptop's address.
 3. On the phone (same Wi-Fi, or the laptop's hotspot): log in, choose **Laptop over Wi-Fi**, then **Scan QR**.
    The app checks the address with `/health` and connects. No `ipconfig`, no typing.
@@ -60,7 +61,7 @@ Use NetGuard only on networks you own or have permission to monitor.
 
 ## Setup 3: laptop backend + app in the browser
 
-1. Build the web app once (in `app_claude`):
+1. Build the web app once (in `app`):
 
        flutterfire configure      # tick android AND web
        flutter build web

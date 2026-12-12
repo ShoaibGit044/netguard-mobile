@@ -1,0 +1,13 @@
+# Optional engines for the intrusion detection (IDS). The backend works without them:
+# each layer then uses its built-in fallback. Install with:
+#     pip install -r requirements-ids.txt
+#
+# layer 2, payload signatures: yara-x, else yara-python, else Python's re
+yara-x>=1.0
+# yara-python has no Python 3.14 wheel yet (Dec 2026). On older Python or Termux
+# (pkg install yara first) you can use it instead of yara-x:
+# yara-python>=4.5
+#
+# layer 3, anomaly score: PyOD (needs numba), else scikit-learn, else a built-in z-score
+scikit-learn>=1.5
+pyod>=2.0

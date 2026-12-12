@@ -7,7 +7,7 @@ A Python backend captures network traffic and sends a summary every second; a Fl
 web) shows it as live charts, a Wireshark-style packet view, top talkers, an adjacency heatmap and a
 topology map. Firebase handles login, the Owner role and saved sessions.
 
-    app_claude/   Flutter app                                  app_claude/README.md
+    app/          Flutter app                                  app/README.md
     backend/      Python FastAPI + scapy                       backend/README.md
     firebase/     Firestore rules, indexes, rules tests        docs/firebase_setup.md
     scripts/      start scripts for the three setups           docs/setups.md
@@ -22,7 +22,35 @@ topology map. Firebase handles login, the Owner role and saved sessions.
 | Laptop over Wi-Fi | laptop | phone, paired by QR code | `.\scripts\start_laptop_wifi.ps1 -Venv <venv>` |
 | Laptop browser | laptop | Chrome on the laptop | `.\scripts\start_laptop_browser.ps1 -Venv <venv>` |
 
-Quick test with fake traffic: `cd backend && python main.py --source simulate --auth none`.
+Real traffic of this laptop (Npcap installed): `cd backend && python main.py --auth none`.
+The laptop then shows on the topology map as "This computer".
+
+Real or fake traffic can be switched in the app: Home, "Traffic source", **Real traffic** or **Fake (test)**.
+Fake traffic is made up for testing; the app shows a "Fake traffic" notice on every page while it runs.
+`--source simulate` starts the backend in fake mode.
+
+## Intrusion detection (IDS)
+
+The backend also watches the traffic for attacks, in three small layers (`backend/ids/`):
+
+| Layer | What it looks at | Engine |
+|---|---|---|
+| Header rules | addresses, ports, TCP flags, ARP: port scan, host sweep, SYN flood, ICMP flood, ARP spoofing, new device | built-in, always on |
+| Payload signatures | text inside unencrypted packets: SQL injection, command injection, directory traversal, attack tools, passwords in clear text, EICAR | yara-x, else yara-python, else Python `re` |
+| Anomaly score | the numbers of every interval, compared with what it learned as normal | PyOD, else scikit-learn, else a built-in z-score |
+
+The extra engines are optional: `pip install -r backend/requirements-ids.txt`. Without them the backend
+still runs and uses the built-in fallbacks. The app has an **Alerts** page, an IDS card on Home, a red ring
+on the topology map and, with fake traffic, test attack buttons in Settings. Alerts from fake traffic are
+always tagged **Simulated**. How to show it: `docs/ids_demo.md`.
+Honest limits (HTTPS is not scanned, hand-picked thresholds, the anomaly score can be wrong, Termux not
+tested, procnet limited): `docs/ids_demo.md`, section "Honest limits".
+
+## Diagrams
+
+Class and functional diagrams of the front end, the back end, traffic capturing, storing, the traffic
+flow and the IDS: `workbooks/05_class_and_functional_diagrams.md`. Sequence diagrams and the project
+tree: `workbooks/04_architecture_workbook.md`.
 
 ## Quality
 

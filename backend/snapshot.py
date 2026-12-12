@@ -6,7 +6,7 @@ from typing import Dict, List, Tuple
 
 from capture_filter import CaptureFilter
 from discovery import EndpointRegistry, is_trackable
-from models import PacketEvent
+from models import ArpEvent, PacketEvent
 from protocols import PROTOCOLS
 
 SNAPSHOT_VERSION = 1
@@ -23,6 +23,8 @@ class SnapshotBuilder:
         self.enabled = True                      # capture on / off (set by the app)
         self.capture_filter = CaptureFilter()    # only matching packets are counted
         self.packet_number = 0                   # running packet number, never reset
+        self.ids = None                          # the IDS engine, when it is on (ids/__init__.py)
+        self.last_window_stats: dict = {}        # full counts of the last interval (IDS anomaly layer)
         self._reset()
 
     # ---- capture control (called from the event loop) ----
@@ -31,6 +33,11 @@ class SnapshotBuilder:
 
     def set_filter(self, capture_filter: CaptureFilter) -> None:
         self.capture_filter = capture_filter
+
+    def clear(self) -> None:
+        """Drop the counts of the current interval (the source was switched)."""
+        with self.lock:
+            self._reset()
 
     def state(self) -> dict:
         return {"enabled": self.enabled, "filter": self.capture_filter.to_dict()}
@@ -43,11 +50,23 @@ class SnapshotBuilder:
         self.recent: deque = deque(maxlen=self.max_packets)
         self.window_endpoints: Dict[str, Dict[str, int]] = {}                   # ip -> counters
         self.window_links: Dict[Tuple[str, str], int] = {}
+        self.window_dst_ports: set = set()      # different destination ports this interval
 
     # ---- called from the capture thread ----
     def add_packet(self, ev: PacketEvent) -> None:
-        if not self.enabled or not self.capture_filter.matches(ev):
-            return                                   # capture is off, or the filter rejects it
+        if isinstance(ev, ArpEvent):                 # ARP has no IP traffic to count: IDS only
+            if self.enabled and self.ids is not None:
+                self.ids.observe(ev)
+            return
+        if not self.enabled:
+            return                                   # capture is off: the IDS is paused too
+        ids = self.ids
+        # The IDS sees every packet, also those the filter hides: a filter must not hide an attack.
+        alert_ids = ids.observe(ev) if ids is not None else []
+        if not self.capture_filter.matches(ev):
+            if ids is not None:
+                ids.scan_later(ev)
+            return                                   # the filter rejects it
         self.registry.observe(ev)
         with self.lock:
             counts = self.by_proto.setdefault(ev.proto, [0, 0])
@@ -56,6 +75,9 @@ class SnapshotBuilder:
             self.total_packets += 1
             self.total_bytes += ev.length
             self.packet_number += 1
+            ev.packet_no = self.packet_number
+            if ev.dport is not None and len(self.window_dst_ports) < 70000:
+                self.window_dst_ports.add(ev.dport)
             self.recent.append({
                 "no": self.packet_number,
                 "ts": round(ev.ts, 3),
@@ -65,6 +87,7 @@ class SnapshotBuilder:
                 "info": ev.info, "version": ev.ip_version, "seq": ev.seq, "ack": ev.ack,
                 "window": ev.window, "src_mac": ev.src_mac, "dst_mac": ev.dst_mac,
                 "hex": ev.raw_hex,
+                "alert_ids": alert_ids,          # IDS alerts this packet caused (empty when clean)
             })
             for ip, sending in ((ev.src, True), (ev.dst, False)):
                 if is_trackable(ip):
@@ -78,6 +101,16 @@ class SnapshotBuilder:
             if is_trackable(ev.src) and is_trackable(ev.dst):
                 key = (ev.src, ev.dst)
                 self.window_links[key] = self.window_links.get(key, 0) + ev.length
+        if ids is not None:
+            ids.scan_later(ev)                       # payload signatures, on the IDS worker thread
+
+    def tag_packet(self, number: int, alert_id: int) -> None:
+        """A signature alert came in after the packet was listed: add its id to that packet."""
+        with self.lock:
+            for row in self.recent:
+                if row["no"] == number:
+                    row["alert_ids"] = row["alert_ids"] + [alert_id]
+                    return
 
     def add_bytes_only(self, nbytes: int) -> None:
         """Used by the /proc/net fallback, which sees byte totals but no packets."""
@@ -131,6 +164,13 @@ class SnapshotBuilder:
                 "links": links,
                 "packets": list(self.recent),
                 "capture": self.state(),
+            }
+            # not sent to the app: the anomaly layer needs the counts before the top-20 / top-30 cut
+            self.last_window_stats = {
+                "elapsed_sec": elapsed, "bytes": window_bytes, "packets": self.total_packets,
+                "by_protocol": {p: c[0] for p, c in self.by_proto.items()},
+                "endpoints": len(self.window_endpoints), "links": len(self.window_links),
+                "dst_ports": len(self.window_dst_ports),
             }
             self._reset()
         return snapshot

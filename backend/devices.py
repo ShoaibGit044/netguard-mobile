@@ -2,6 +2,7 @@
 
 Nothing here is certain. A packet header only gives an IP and a MAC address, so the
 type is a hint (the app lets the user change it by hand). Rules, strongest first:
+  0. an address of the computer running the backend is "This computer"
   1. the gateway is a router
   2. a few well-known public DNS addresses
   3. a MAC address prefix from a virtual machine, a Raspberry Pi or an ESP IoT chip
@@ -44,8 +45,10 @@ def is_private_mac(mac: str) -> bool:
         return False
 
 
-def guess_device(ip: str, role: str, mac: Optional[str]) -> Tuple[str, str]:
+def guess_device(ip: str, role: str, mac: Optional[str], is_self: bool = False) -> Tuple[str, str]:
     """Return (device_type, label). The label may be empty."""
+    if is_self:
+        return "computer", "This computer (runs NetGuard)"
     if role == "gateway":
         return "router", "Router / gateway"
     if ip in KNOWN_SERVICES:

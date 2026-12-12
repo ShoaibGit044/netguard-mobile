@@ -53,3 +53,21 @@ def test_registry_size_is_capped():
     for i in range(50):
         r.observe(ev("192.168.1.9", f"8.8.{i}.1"))
     assert len(r.endpoints) <= 10
+
+
+def test_own_computer_is_labelled_this_computer():
+    # 192.168.1.29 is the laptop running the backend; its Wi-Fi MAC is randomised
+    r = EndpointRegistry(own_ips=["192.168.1.29"])
+    r.observe(ev("192.168.1.29", "142.250.82.220", src_mac="5a:11:22:33:44:55", dst_mac="aa:01"))
+    r.observe(ev("192.168.1.40", "142.250.82.220", src_mac="5a:66:77:88:99:00", dst_mac="aa:01"))
+    me = r.device_info("192.168.1.29", "local")
+    assert me["device_type"] == "computer" and me["name"].startswith("This computer")
+    # another device with a private MAC is still guessed as a phone
+    assert r.device_info("192.168.1.40", "local")["device_type"] == "phone"
+
+
+def test_netinfo_lists_own_addresses():
+    import netinfo
+    own = netinfo.own_ip_addresses()
+    assert isinstance(own, list)
+    assert all(ip not in ("127.0.0.1", "::1") for ip in own)

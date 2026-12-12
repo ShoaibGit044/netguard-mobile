@@ -6,8 +6,10 @@ import threading
 import time
 from typing import Callable, Optional
 
-from models import PacketEvent
+from models import ArpEvent, PacketEvent
 from protocols import classify, describe
+
+MAX_PAYLOAD = 4096      # bytes kept for the IDS signature scanner
 
 
 def packet_to_event(pkt) -> Optional[PacketEvent]:
@@ -25,13 +27,16 @@ def packet_to_event(pkt) -> Optional[PacketEvent]:
 
     sport = dport = None
     flags = None
+    payload = None
     seq = ack = window = None
     if pkt.haslayer(TCP):
         tcp = pkt[TCP]
         transport, sport, dport = "tcp", tcp.sport, tcp.dport
         flags, seq, ack, window = str(tcp.flags), int(tcp.seq), int(tcp.ack), int(tcp.window)
+        payload = _payload_of(tcp)
     elif pkt.haslayer(UDP):
         transport, sport, dport = "udp", pkt[UDP].sport, pkt[UDP].dport
+        payload = _payload_of(pkt[UDP])
     elif pkt.haslayer(ICMP):
         transport = "icmp"
     else:
@@ -54,7 +59,33 @@ def packet_to_event(pkt) -> Optional[PacketEvent]:
         info=describe(transport, sport, dport, flags, length),
         ip_version=version, seq=seq, ack=ack, window=window,
         raw_hex=bytes(pkt)[:96].hex(),
+        payload=payload,
     )
+
+
+def _payload_of(layer) -> Optional[bytes]:
+    """The application data after a TCP or UDP header, without Ethernet padding."""
+    from scapy.packet import Padding
+    data = layer.payload
+    if isinstance(data, Padding):
+        return None
+    raw = bytes(data)
+    pad = data.getlayer(Padding)
+    if pad is not None:
+        raw = raw[: len(raw) - len(bytes(pad))]
+    return raw[:MAX_PAYLOAD] or None
+
+
+def arp_to_event(pkt) -> Optional[ArpEvent]:
+    """Convert an ARP packet into an ArpEvent (only the IDS uses it). None for anything else."""
+    from scapy.layers.l2 import ARP
+    if not pkt.haslayer(ARP):
+        return None
+    arp = pkt[ARP]
+    return ArpEvent(ts=float(getattr(pkt, "time", None) or time.time()),
+                    op="reply" if int(arp.op) == 2 else "request",
+                    sender_ip=str(arp.psrc), sender_mac=str(arp.hwsrc).lower(),
+                    target_ip=str(arp.pdst))
 
 
 def can_sniff() -> bool:
@@ -90,7 +121,7 @@ class ScapyCapture:
             return "default"
 
     def _handle(self, pkt) -> None:
-        event = packet_to_event(pkt)
+        event = packet_to_event(pkt) or arp_to_event(pkt)   # ARP goes to the IDS only
         if event is not None:
             self.on_event(event)
 

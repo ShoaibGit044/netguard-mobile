@@ -1,4 +1,4 @@
-# NetGuard Mobile 2.0 — Final List (run & test report, 2026-12-06)
+# NetGuard Mobile 2.0 — Final List (run & test report, 2026-12-06, updated 2026-12-12)
 
 Repository: <https://github.com/ShoaibGit044/netguard-mobile> (public)
 GitHub Actions CI on `main`: ✅ backend tests · ✅ Flutter analyze + tests + APK + web build · ✅ Firestore rules tests (CI pinned to Flutter 3.47.6: newer stable needs Android Gradle Plugin 9.1.1).
@@ -10,27 +10,46 @@ Termux (setup 1) was **not** tested, as the project instructions say.
 
 | # | Module | Command | Result |
 |---|---|---|---|
-| 1 | Backend unit + API + live server | `cd backend; ..\.venv\Scripts\python -m pytest -q` | ✅ **79 / 79 passed** |
+| 1 | Backend unit + API + live server | `cd backend; ..\.venv\Scripts\python -m pytest -q` | ✅ **87 / 87 passed** (79 on 2026-12-06, 8 added 2026-12-11) |
 | 2 | Backend live smoke: `/health`, `/pair.json`, `/ws` | simulator, auth none | ✅ hello + snapshots (≈50 packets, 10 endpoints each) |
 | 3 | WebSocket commands live | ping, set_interval 2, set_interval 99, set_filter DNS, set_capture off/on, clear_filter | ✅ all replies as in `docs/api_contract.md`; DNS filter → only DNS counted |
 | 4 | Capture cards | `main.py --list-ifaces` | ✅ default `Wi-Fi Intel AX200 192.168.0.100` |
 | 5 | Flutter static analysis | `flutter analyze` | ✅ **No issues found** (after fixing 11 lint warnings) |
-| 6 | Flutter unit + widget tests | `flutter test` | ✅ **43 / 43 passed** (3 failed at first and were fixed, see C; 7 new tests for the layout rules) |
+| 6 | Flutter unit + widget tests | `flutter test` | ✅ **46 / 46 passed** (3 added 2026-12-11; 3 failed at first and were fixed, see C; 7 new tests for the layout rules) |
 | 7 | Firestore security rules (emulator) | `cd firebase/tests; npm install; npm test` | ✅ **19 / 19 passed** |
-| 8 | Web release build | `flutter build web --release` | ✅ built `app_claude/build/web` |
+| 8 | Web release build | `flutter build web --release` | ✅ built `app/build/web` |
 | 9 | Setup 3 in the browser | backend `--web-dir`, open `localhost:8765` | ✅ app loads, Firebase starts, login + register screens, form validation messages |
-| 10 | Android debug APK | `flutter build apk --debug` | ✅ built `app_claude/build/app/outputs/flutter-apk/app-debug.apk` (debug build; first build ~18 min, rebuilt 2026-12-06 with the desktop/topology layout in 59 s; needs the TEMP fix in section D). Gradle prints a notice that some plugins should move to built-in Kotlin: informational, from the plugins, not this app |
+| 10 | Android debug APK | `flutter build apk --debug` | ✅ built `app/build/app/outputs/flutter-apk/app-debug.apk` (debug build; first build ~18 min, rebuilt 2026-12-06 with the desktop/topology layout in 59 s; needs the TEMP fix in section D). Gradle prints a notice that some plugins should move to built-in Kotlin: informational, from the plugins, not this app |
+| 10b | Android release APK (2026-12-11) | `flutter build apk --release` | ✅ built `app/build/app/outputs/flutter-apk/app-release.apk` (72.3 MB, with the real/fake toggle). The old debug APKs were moved to the Recycle Bin |
 | 11 | Screens after login, signed in by you, desktop 1920×910 and phone 375×812 | Home, Throughput, Protocols, Talkers, Packets, Heatmap, Topology, Settings | ✅ all render and update live |
 | 12 | Save session → Saved sessions list → session details | Firestore, signed in | ❌ at first `permission-denied`; ✅ **works after deploying the repository rules** (2026-12-06): session "Session 6 Dec 19:35" saved (13 s, 382.3 KB, 719 packets, 10 devices) |
+| 14 | **IDS (2026-12-12)** backend tests | `cd backend; ..\.venv\Scripts\python -m pytest -q -p no:cacheprovider` | ✅ **146 / 146 passed** (59 new IDS tests + live-server checks), 1 old Starlette warning |
+| 14b | Backend **without** any optional IDS library (Rule 2/4 check) | fresh venv with only `requirements.txt` + pytest/httpx (no yara-x, yara, sklearn, pyod, not even numpy) | ✅ **139 passed, 1 skipped** (the yara-x-only test). 6 fewer tests because the per-engine tests only run for engines that are installed |
+| 15 | IDS app checks | `flutter analyze`; `flutter test` | ✅ **No issues found**; ✅ **63 / 63 passed** (17 new) |
+| 16 | IDS Firestore rules | `cd firebase/tests; npm test` (with the TEMP fix) | ✅ **21 / 21 passed** (2 new: alert counts, and they cannot be changed later) |
+| 17 | IDS live `/health` | simulate mode, port 8779 | ✅ layers: rules built-in, signatures yara-x, anomaly pyod |
+| 18 | IDS speed (this laptop) | small timing script | yara-x 0.007 ms and `re` 0.59 ms per 4 KB payload; anomaly score pyod 5.1 ms, sklearn 5.6 ms, z-score 0.01 ms per interval; 300 normal intervals gave 1 to 4 single unusual ones and **no** alarm |
+| 19 | Workbook 4 diagrams | all 17 Mermaid blocks rendered with mermaid 11 in a browser | ✅ no errors (new: class diagram 5.5, sequence diagram 6.9) |
+| 13 | Real / fake traffic toggle (2026-12-11) | backend `--auth none` (real), WebSocket `set_source` simulate → real | ✅ real shows `192.168.1.29 This computer (runs NetGuard)` + router + Google servers; fake shows made-up devices; back to real works; backend **87 / 87** tests, Flutter **46 / 46** tests, analyze clean |
+
+### IDS: optional engines on this laptop (2026-12-12)
+
+| Engine | Installed? |
+|---|---|
+| yara-x (signatures) | ✅ yes |
+| yara-python | ❌ no Python 3.14 wheel, not tested |
+| scikit-learn 1.10.0 | ✅ yes |
+| PyOD 3.6.9 (with numba 0.68.1) | ✅ yes |
+| CI (Python 3.12) | none of them: the built-in `re` and z-score engines are tested there |
 
 ## B. Set up on this machine (files created)
 
 | What | Where |
 |---|---|
-| Python virtual env + requirements + pytest/httpx | `netguard_claude/.venv` (git-ignored) |
-| Firebase options from your registered apps (read with `firebase apps:sdkconfig`, nothing created) | `app_claude/lib/firebase_options.dart` |
-| Android Firebase config | `app_claude/android/app/google-services.json` |
-| Platform folders | `app_claude/android/`, `app_claude/web/` (`flutter create`) |
+| Python virtual env + requirements + pytest/httpx | `netguard/.venv` (git-ignored) |
+| Firebase options from your registered apps (read with `firebase apps:sdkconfig`, nothing created) | `app/lib/firebase_options.dart` |
+| Android Firebase config | `app/android/app/google-services.json` |
+| Platform folders | `app/android/`, `app/web/` (`flutter create`) |
 | Android permissions (INTERNET, NETWORK_STATE, COARSE/FINE LOCATION), `usesCleartextTraffic`, label "NetGuard" | `android/app/src/main/AndroidManifest.xml` |
 | Launcher icon + splash | generated by `flutter_launcher_icons` and `flutter_native_splash` |
 
@@ -67,24 +86,29 @@ Termux (setup 1) was **not** tested, as the project instructions say.
 | `workbooks/02_backend_workbook.md` | file map, packet pipeline (threads + asyncio), the 3 capture sources, classify/filter, device discovery, snapshot format, endpoints, StreamHub, auth modes, how to run, the 79 tests, exercises |
 | `workbooks/03_frontend_backend_connection_workbook.md` | the 3 setups and addresses, QR pairing flow, token auth across the link, the WebSocket conversation, reconnect/watchdog, snapshot → screen path, filter in two places, Firestore paths + rules, troubleshooting table, exercises |
 | `workbooks/04_architecture_workbook.md` | **tree visualization** of the whole project, complete layer-by-layer explanation, architecture diagram, **class diagrams** (backend, app models, app services, screens), **sequence diagrams** (login + setup, QR pairing, live stream, capture filter, save session, reconnect, Owner list), connection state diagram, Firestore data model (Mermaid, drawn by GitHub) |
+| all four workbooks, 2026-12-12 | IDS added: backend Part 10 (layers, engines, flags), connection workbook (new messages and actions, alert flow, Firestore counts, troubleshooting), Flutter UI 6.2 (Alerts page, IDS card, red ring, Settings), architecture 3.10, class diagram 5.5 and sequence diagram 6.9 |
+| `workbooks/05_class_and_functional_diagrams.md` (new, 2026-12-12) | a class diagram and a functional diagram for each part: front end, back end, network traffic capturing, storing data, traffic flow from the wire to the screen, and the IDS (6.2 per packet, 6.3 per interval). Names checked against the code; all 13 diagrams render with Mermaid 11 |
 | `workbooks/00_FINAL_LIST.md` | this list |
 
 ## F. How to run it yourself
 
 ```powershell
-# backend with fake traffic (any terminal)
-cd E:\mobileapplicationdevelopment\project\gpt_Project\netguard_claude_code\netguard_claude\backend
-..\.venv\Scripts\python main.py --source simulate --auth none
+# backend with REAL traffic of this laptop (Npcap is installed, works without Administrator here)
+cd E:\mobileapplicationdevelopment\project\NetGuard_Project\netguard_code\netguard\backend
+..\.venv\Scripts\python main.py --auth none
 
-# setup 3: app in Chrome, served by the backend
-..\.venv\Scripts\python main.py --source simulate --auth none --host 127.0.0.1 --web-dir ..\app_claude\build\web
-#   then open http://localhost:8765
+# setup 3: app in Chrome, served by the backend, real traffic
+..\.venv\Scripts\python main.py --auth none --host 127.0.0.1 --web-dir ..\app\build\web
+#   then open http://localhost:8765 ; the startup line must say source=scapy
+
+# fake traffic, for tests only (the app shows "Simulation mode" on every page)
+..\.venv\Scripts\python main.py --source simulate --auth none
 
 # real capture + real login check (PowerShell as Administrator)
 ..\.venv\Scripts\python main.py --auth google-auth --project-id netguard-a991d
 
 # app on a phone or emulator
-cd ..\app_claude ; flutter run
+cd ..\app ; flutter run
 ```
 
 ## G. Still open
@@ -92,14 +116,43 @@ cd ..\app_claude ; flutter run
 1. ~~Save session permission-denied~~ **fixed 2026-12-06** by deploying `firebase/firestore.rules`
    and `firestore.indexes.json` to `netguard-a991d` (the live rules were out of date). Redeploy the same way
    whenever the rules file changes: `cd firebase; firebase deploy --only firestore:rules,firestore:indexes --project netguard-a991d`.
-2. ~~Rebuild the APK~~ **done 2026-12-06**: install `app-debug.apk` on the phone (`flutter install`, or copy the file) for the manual tests.
-3. Manual device tests M01–M20 (`docs/testing.md`): pair the phone by QR, rename/delete a session, Owner screen, GPS tag.
+2. ~~Rebuild the APK~~ **done 2026-12-06**: install `app-release.apk` (rebuilt 2026-12-11) on the phone (`flutter install --release`, or copy the file) for the manual tests.
+3. Manual device tests M01–M24 (`docs/testing.md`; M21–M24 for the real/fake toggle, added 2026-12-11): pair the phone by QR, rename/delete a session, Owner screen, GPS tag.
 4. Real capture with `--auth google-auth` from an Administrator terminal.
 5. ~~Not under git~~ **pushed 2026-12-06** to the public repository <https://github.com/ShoaibGit044/netguard-mobile> (branch `main`). `firebase_options.dart` and `google-services.json` are git-ignored and were **not** uploaded; after cloning, run `flutterfire configure` (see `docs/firebase_setup.md`).
 
+6. **IDS (2026-12-12), still open:**
+   - deploy the new Firestore rules (`firebase deploy --only firestore:rules --project netguard-a991d`); until then saving a session with alert counts is refused on the live project;
+   - an IDS run on real capture: on 2026-12-12 Npcap hung while listing the network cards (`pcap_findalldevs`), so real capture did not start; a Windows restart usually fixes this;
+   - the real attacks from a second device in `docs/ids_demo.md` part B (nmap, ping flood, SQL injection with curl) and manual tests M25 to M32;
+   - looking at the new screens (Alerts page, IDS card, red ring) after signing in;
+   - a release APK with the IDS (`flutter build apk --release`);
+   - nothing of the 2026-12-11 toggle work or the IDS is committed or pushed yet.
+   Honest limits of the IDS: `docs/ids_demo.md`, section "Honest limits".
+
+## G2. Folder names (2026-12-12)
+
+The project now lives in `E:\mobileapplicationdevelopment\project\NetGuard_Project\netguard_code\netguard`, the
+Flutter app is in `app/` (moved with `git mv`, so git keeps its history) and the project instructions are in
+`netguard_code\project_notes.md`. Updated with it: `.gitignore` (the Firebase key files stay ignored), the CI
+workflow, the start scripts, the `backend/main.py` help text, the README, every doc and workbook, and the SRDS
+Word and PDF files (33 pages, PDF made again with Word). After the outer folders were renamed, `.venv` was
+rebuilt, because its activate script holds the folder path.
+
+## G3. Documents updated for version 2.2 (2026-12-12)
+
+| Document | Where | What changed |
+|---|---|---|
+| SRDS v2.2 (Word + PDF, 39 pages) | `docs/NetGuard_SRDS_v2.docx` / `.pdf` | New 3.9 Intrusion Detection (FR-44 to FR-50), 6.9 IDS design with three figures, NFR-14 to NFR-16, new messages, test numbers 146 / 63 / 21, tests M25 to M32, IDS risks |
+| Final project report (Word + PDF, 14 pages) | `docs/NetGuard_Final_Report.docx` / `.pdf` | New: aim, related work (comparison with Wireshark, PCAPdroid, GlassWire, ntopng, Fing, Snort / Suricata / Zeek, and the note on the name), design, implementation (backend, app, IDS), testing, discussion, limits, how to run |
+| Proposal version 3 (Word + PDF, 9 pages) | beside the project, `NetGuard_Revised_Project_Proposal_v3.docx` | IDS back in scope, three setups, sessions, test attacks; the 28 Nov file is unchanged |
+| Presentation v2.2 (21 slides + PDF) | beside the project, `NetGuard Mobile 2.0 - Presentation v2.2.pptx` | New calm style (white, dark blue, Cambria + Arial), four IDS slides, real or fake traffic, new test numbers; the 6 Dec deck is unchanged |
+
+The presentation has no screenshots of the current app yet: taking them needs a signed-in app.
+
 ## H. Review of the project description (2026-12-06)
 
-Every claim in `README.md`, `app_claude/README.md`, `backend/README.md`, `docs/*.md`, `CHANGELOG.md` and the
+Every claim in `README.md`, `app/README.md`, `backend/README.md`, `docs/*.md`, `CHANGELOG.md` and the
 three workbooks was checked against the code, the scripts and live runs.
 
 | Claim | Verdict |

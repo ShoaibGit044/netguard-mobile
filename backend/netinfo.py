@@ -54,6 +54,20 @@ def lan_ipv4_addresses() -> List[str]:
     return found
 
 
+def own_ip_addresses() -> List[str]:
+    """Every IP address (IPv4 and IPv6) of this computer, so the topology map can
+    mark the computer that runs the backend as "This computer"."""
+    found: List[str] = list(lan_ipv4_addresses())
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None):
+            ip = str(info[4][0]).split("%")[0]
+            if ip not in found and not ipaddress.ip_address(ip).is_loopback:
+                found.append(ip)
+    except OSError:
+        pass
+    return found
+
+
 def device_name() -> str:
     return socket.gethostname() or "NetGuard sensor"
 

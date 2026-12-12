@@ -2,6 +2,9 @@
 
 NetGuard Mobile 2.0 — CSC303 Mobile Application Development, COMSATS University Islamabad, Wah Campus.
 
+> Separate class and functional diagrams for each part (front end, back end, capturing, storing,
+> traffic flow, IDS) are in `05_class_and_functional_diagrams.md`.
+>
 > The diagrams are written in **Mermaid**. GitHub draws them automatically. Locally, open this file
 > in VS Code with a Mermaid preview extension, or paste a block into <https://mermaid.live>.
 
@@ -54,7 +57,7 @@ app to the laptop's own browser.
 ```
 netguard-mobile/
 ├── .github/workflows/ci.yml   ← CI: backend tests, flutter analyze/test, APK + web build, rules tests
-├── app_claude/                ← the Flutter app (Android + web)
+├── app/                ← the Flutter app (Android + web)
 ├── backend/                   ← the Python FastAPI + scapy service
 ├── firebase/                  ← Firestore security rules, indexes and their emulator tests
 ├── scripts/                   ← one start script per setup (PowerShell / bash)
@@ -64,10 +67,10 @@ netguard-mobile/
 └── README.md
 ```
 
-### 2.2 The Flutter app (`app_claude/`)
+### 2.2 The Flutter app (`app/`)
 
 ```
-app_claude/
+app/
 ├── pubspec.yaml               ← packages: firebase_*, go_router, http, web_socket_channel, fl_chart,
 │                                 mobile_scanner (QR), geolocator (GPS), shared_preferences
 ├── analysis_options.yaml      ← lint rules (flutter analyze)
@@ -90,6 +93,7 @@ app_claude/
 │   │   ├── app_settings.dart    AppSettings, RunSetup, ChartType, ThemeChoice
 │   │   ├── pairing.dart         PairingCode + address/port validators
 │   │   ├── session.dart         Session, SessionRecorder, SessionTalker, SessionLocation
+│   │   ├── ids.dart             IdsAlert, IdsCapabilities, IdsState: intrusion detection data (2026-12-12)
 │   │   ├── app_user.dart        AppUser (role "owner" / "user")
 │   │   └── ip_info.dart         IpInfo — owner/country of a public IP
 │   │
@@ -112,6 +116,7 @@ app_claude/
 │   │   ├── home_screen.dart     chart_pages.dart (Throughput, Protocols, Heatmap, Topology)
 │   │   ├── talkers_page.dart    packets_page.dart  packet_detail_screen.dart
 │   │   ├── sessions_page.dart   session_detail_screen.dart
+│   │   ├── alerts_page.dart     the IDS alerts list (2026-12-12)
 │   │   └── settings_screen.dart registered_users_screen.dart
 │   │
 │   ├── widgets/               ← building blocks used by the pages
@@ -119,13 +124,15 @@ app_claude/
 │   │   ├── talkers_table.dart   packet_list.dart  packet_filter_bar.dart  packet_details.dart
 │   │   ├── device_sheet.dart    save_session_dialog.dart  source_badge.dart
 │   │   ├── section_card.dart    state_views.dart  ui_scale.dart
+│   │   ├── traffic_source_toggle.dart  ← Home: "Real traffic / Fake (test)" (2026-12-11)
+│   │   ├── ids_widgets.dart     ← IdsCard (Home), AlertsView, AlertTile, SeverityChip, SimulatedTag (2026-12-12)
 │   │
 │   └── utils/                 ← colors, device_types (icons + node sizes), formatters,
 │                                graph_layout (topology rings), json_read, packet_text, setup_icons
 └── test/
     ├── fixtures/sample_snapshots.json  ← 30 real snapshots recorded from the backend
-    ├── unit/    (7 files)   models, logic, settings, pairing, sessions, layout rules
-    ├── widget/  (6 files)   packet details, heatmap, talkers, setup screen, themes
+    ├── unit/    (9 files)   models, logic, settings, pairing, sessions, layout rules, source toggle, IDS
+    ├── widget/  (7 files)   packet details, heatmap, talkers, setup screen, themes, IDS card + Alerts page
     └── widget_test.dart     startup error screen
 ```
 
@@ -135,22 +142,30 @@ app_claude/
 backend/
 ├── main.py              ← command line + FastAPI app: /health, /ws, /pair, /pair.json, web hosting
 ├── config.py            ← Config dataclass, limits (interval 0.5–10 s), protocol version
-├── models.py            ← PacketEvent: one observed packet
+├── models.py            ← PacketEvent (one observed packet, + payload for the IDS only), ArpEvent
 ├── capture/
 │   ├── scapy_capture.py     real capture (Npcap on Windows, root on Linux/Termux)
 │   ├── proc_net_capture.py  no-root fallback: /proc/net counters and connection tables
-│   └── simulator.py         realistic fake traffic (--source simulate)
+│   ├── simulator.py         realistic fake traffic (--source simulate or the app toggle) + fake attacks
+│   └── switcher.py          SourceSwitcher: swaps real <-> fake traffic while running (2026-12-11)
 ├── protocols.py         ← ports → protocol name, Wireshark-style "Info" text
 ├── capture_filter.py    ← src / dst / proto filter (exact, prefix, *, CIDR)
 ├── discovery.py         ← EndpointRegistry: every IP, running totals, gateway guess
-├── devices.py           ← device-type guess from role, known DNS IPs, MAC prefix
+├── devices.py           ← device-type guess: "This computer", role, known DNS IPs, MAC prefix
 ├── snapshot.py          ← SnapshotBuilder: one interval of packets → one JSON snapshot
 ├── streaming.py         ← StreamHub: the timer, broadcast, app commands
 ├── auth.py              ← Firebase ID-token verifiers (firebase-admin, google-auth, none)
 ├── netinfo.py           ← this computer's LAN addresses, pairing payload
 ├── pairing_page.py      ← HTML of the /pair QR page
+├── ids/                 ← intrusion detection (2026-12-12)
+│   ├── __init__.py          IdsEngine: the three layers + the last 100 alerts
+│   ├── rules_engine.py      layer 1: header rules (port scan, floods, ARP spoofing, new device)
+│   ├── signature_scanner.py layer 2: payload signatures (yara-x / yara / re), queue + worker thread
+│   └── anomaly.py           layer 3: anomaly score per interval (PyOD / scikit-learn / z-score)
+├── rules/default_signatures.json ← built-in signatures (+ your own .yar files next to it)
 ├── requirements.txt
-└── tests/               ← 79 pytest tests (API, auth, capture, discovery, live server, pairing, snapshot)
+├── requirements-ids.txt ← optional IDS engines (not needed to run)
+└── tests/               ← 146 pytest tests (API, auth, capture, discovery, live server, pairing, snapshot, switcher, IDS)
 ```
 
 ### 2.4 Firebase, scripts, docs
@@ -165,7 +180,7 @@ firebase/
 scripts/
 ├── common.ps1               ← shared checks: Administrator, Npcap, venv, firewall rule
 ├── start_laptop_wifi.ps1    ← setup 2 (--host 0.0.0.0, google-auth, scapy or -Simulate)
-├── start_laptop_browser.ps1 ← setup 3 (--host 127.0.0.1 --web-dir ../app_claude/build/web)
+├── start_laptop_browser.ps1 ← setup 3 (--host 127.0.0.1 --web-dir ../app/build/web)
 ├── start_laptop.sh          ← Linux laptop
 └── start_termux.sh          ← setup 1 on a rooted phone
 
@@ -180,8 +195,14 @@ docs/  api_contract.md · setups.md · firebase_setup.md · testing.md · setup_
 One of three *capture sources* runs in its own thread and turns what it sees into `PacketEvent`
 objects: **scapy** reads real packets (IP addresses, ports, MAC addresses, TTL, TCP flags, first 96
 bytes); **procnet** reads Linux `/proc/net` files when there is no root (byte totals and new
-connections only); **simulator** invents believable traffic for demos and tests. `protocols.classify`
+connections only); **simulator** invents believable traffic for tests. `protocols.classify`
 names each packet (port 53 → DNS, 443 → HTTPS, 80/8080 → HTTP, …).
+
+The source in use is held by a **SourceSwitcher** (added 2026-12-11). The app's toggle "Real traffic /
+Fake (test)" asks it to swap real and fake traffic while the server runs: it stops the old source,
+clears the old numbers and starts the new one. A generation number on each source's callbacks throws
+away late packets from the stopped source. If real capture cannot start, the old source keeps running.
+In real mode the laptop's own IP addresses are labelled **"This computer (runs NetGuard)"** on the map.
 
 ### 3.2 Counting (backend, `SnapshotBuilder`)
 Each event is first checked against the **capture switch** and the **capture filter** — rejected
@@ -194,7 +215,8 @@ server reads.
 ### 3.3 Streaming (backend, `StreamHub` on the asyncio event loop)
 A timer fires every `interval_sec`. It asks the builder for a snapshot (which also resets the
 interval counters) and **broadcasts** it to every connected app in parallel, dropping dead or slow
-clients. Messages from the app (`set_interval`, `set_capture`, `set_filter`, `clear_filter`, `ping`)
+clients. Messages from the app (`set_interval`, `set_capture`, `set_filter`, `clear_filter`,
+`set_source`, `ping`)
 change the shared state and are acknowledged to **all** clients, so every screen agrees.
 
 ### 3.4 Security (backend `auth.py` + Firestore rules)
@@ -230,9 +252,20 @@ GPS position rounded to about 100 m. The Sessions page shows them live with a `S
 detail page can rename or delete one. The Owner (role set by hand in the console) sees all users.
 
 ### 3.9 Quality
-79 backend tests, 43 app tests (30 real recorded snapshots as fixtures), 19 Firestore rules tests,
+146 backend tests, 63 app tests (30 real recorded snapshots as fixtures), 21 Firestore rules tests,
 `flutter analyze` with lint rules, and a GitHub Actions pipeline that runs all of them and builds the
 APK and the web app on every push. Run/test report: `workbooks/00_FINAL_LIST.md`.
+
+### 3.10 Intrusion detection (backend `ids/` + app Alerts page, added 2026-12-12)
+The same packets also go to an **IdsEngine** with three layers. **Header rules** count, in sliding time
+windows, things like many ports from one source (port scan) or many SYN packets (SYN flood); they read
+only headers, so HTTPS is covered too. **Payload signatures** look for known attack text in unencrypted
+payloads on one worker thread with a bounded queue (yara-x when installed, else Python `re`). The
+**anomaly score** learns normal traffic from the first 60 intervals and then scores each interval from 0
+to 1 (PyOD, scikit-learn or a z-score); 3 unusual intervals in a row raise an alarm. Alerts (last 100) go
+to the app in each snapshot's `ids` object; alerts from fake traffic say `simulated: true` and the app
+tags them. The app shows an **Alerts** page, an IDS card on Home and a red ring on the topology map.
+Saved sessions keep only two numbers: `alertCount` and `highAlertCount`. Limits: `docs/ids_demo.md`.
 
 ---
 
@@ -246,15 +279,18 @@ flowchart LR
 
     subgraph Backend["Python backend (FastAPI, port 8765)"]
         direction TB
-        SRC["Capture source<br/>ScapyCapture / ProcNetCapture / Simulator"]
+        SRC["SourceSwitcher<br/>ScapyCapture / ProcNetCapture / Simulator"]
         FLT["CaptureFilter + capture switch"]
         REG["EndpointRegistry<br/>(totals, gateway, device type)"]
         SB["SnapshotBuilder<br/>(interval counters)"]
         HUB["StreamHub<br/>(timer + broadcast + commands)"]
+        IDS["IdsEngine<br/>rules · signatures · anomaly"]
         AUTH["Verifier<br/>(Firebase ID token)"]
         API["HTTP + WS endpoints<br/>health · ws · pair · web app"]
         SRC --> FLT --> SB
         SB --> REG
+        SB -- "every packet" --> IDS
+        HUB -- "ids object each interval" --> IDS
         HUB -- "build() every interval" --> SB
         API --> AUTH
         API <--> HUB
@@ -265,7 +301,7 @@ flowchart LR
         CS["ConnectionService<br/>(WebSocket, retry, watchdog)"]
         TC["TrafficController<br/>(ChangeNotifier)"]
         TH["TrafficHistory<br/>+ SessionRecorder"]
-        UI["Screens & widgets<br/>(charts, tables, map)"]
+        UI["Screens & widgets<br/>(charts, tables, map, alerts)"]
         AS["AuthService"]
         REPO["UserRepository<br/>SessionRepository"]
         CS --> TC --> TH
@@ -368,7 +404,9 @@ classDiagram
     class EndpointRegistry {
         +dict endpoints
         +Counter gateway_votes
+        +set own_ips
         +observe(PacketEvent)
+        +reset(own_ips)
         +gateway_ip() str
         +role_of(ip, gateway) str
         +device_info(ip, role) dict
@@ -383,6 +421,18 @@ classDiagram
         +set_enabled(bool)
         +set_filter(CaptureFilter)
         +build(elapsed, interval) dict
+        +clear()
+        +state() dict
+    }
+
+    class SourceSwitcher {
+        +list own_ips
+        +int generation
+        +name() str
+        +mode() str
+        +start()
+        +stop()
+        +switch(mode) bool
         +state() dict
     }
 
@@ -394,6 +444,7 @@ classDiagram
         +set_interval(value)
         +set_capture(enabled)
         +set_filter(message)
+        +set_source(ws, mode)
         +broadcast(message)
         +run()
     }
@@ -422,6 +473,10 @@ classDiagram
 
     CaptureSource ..> PacketEvent : creates
     CaptureSource --> SnapshotBuilder : on_event(add_packet)
+    SourceSwitcher o-- CaptureSource : the one in use
+    SourceSwitcher --> SnapshotBuilder : clear()
+    StreamHub --> SourceSwitcher : switch(mode)
+    FastAPIApp *-- SourceSwitcher
     SnapshotBuilder *-- CaptureFilter
     SnapshotBuilder o-- EndpointRegistry
     EndpointRegistry *-- "0..500" Endpoint
@@ -676,7 +731,10 @@ classDiagram
         +SessionRecorder recorder
         +start()
         +stop()
+        +String sourceMode
+        +bool switchingSource
         +setCaptureEnabled(bool) bool
+        +switchSource(fake) bool
         +applyPacketFilter(PacketFilter, toCapture) String
         +clearPacketFilter()
         +buildSession(...) Session
@@ -688,6 +746,9 @@ classDiagram
         +ConnectionStatus status
         +String lastError
         +String backendSource
+        +bool canSwitchSource
+        +String sourceError
+        +Stream~String~ sourceModes
         +Stream~Snapshot~ snapshots
         +Stream~ConnectionStatus~ statuses
         +Stream~CaptureState~ captureStates
@@ -696,6 +757,7 @@ classDiagram
         +setInterval(double)
         +setCaptureEnabled(bool) bool
         +setCaptureFilter(src, dst, proto) bool
+        +setSource(mode) bool
     }
     class ConnectionStatus {
         <<enumeration>>
@@ -796,6 +858,14 @@ classDiagram
     class HeatmapPage
     class TopologyPage
     class SessionsPage
+    class AlertsPage
+    AppShell o-- AlertsPage
+    AlertsPage --> AlertsView
+    AlertsView --> AlertTile
+    AlertTile --> SeverityChip
+    AlertTile --> SimulatedTag
+    HomeScreen --> IdsCard
+    SettingsScreen --> IdsSettings : re-learn, test attacks
     AppShell o-- HomeScreen
     AppShell o-- ThroughputPage
     AppShell o-- ProtocolsPage
@@ -814,6 +884,8 @@ classDiagram
     HeatmapPage --> Heatmap
     TopologyPage --> TopologyMap
     HomeScreen --> SourceBadge
+    HomeScreen --> TrafficSourceToggle
+    AppShell --> FakeTrafficNotice : only in fake mode
     HomeScreen --> SaveSessionDialog
     TalkersTable --> DeviceSheet
     TopologyMap --> DeviceSheet
@@ -828,6 +900,140 @@ classDiagram
     class PacketDetailScreen
     PacketDetailScreen --> PacketDetails
 ```
+
+---
+
+### 5.5 Intrusion detection (backend `ids/` and app, added 2026-12-12)
+
+```mermaid
+classDiagram
+    direction LR
+
+    class IdsEngine {
+        +bool enabled
+        +deque alerts
+        +int alert_count
+        +int high_alert_count
+        +observe(event) list
+        +scan_later(event)
+        +interval(stats, ts) dict
+        +reset_baseline()
+        +source_changed()
+        +capabilities() dict
+        +all_alerts() list
+        +add_external(alert, simulated)
+    }
+    class RulesEngine {
+        +RuleConfig config
+        +observe(event) list
+        +reset()
+    }
+    class RuleConfig {
+        +int portscan_ports
+        +int sweep_hosts
+        +int syn_count
+        +int icmp_count
+        +float cooldown_sec
+        +float forget_after_sec
+    }
+    class SignatureScanner {
+        +str engine
+        +Queue queue
+        +submit(event) bool
+        +process(event) list
+        +scan(payload) list
+        +stats() dict
+        +capability() dict
+    }
+    class BuiltinRules {
+        +scan(payload, deadline)
+    }
+    class AnomalyDetector {
+        +str engine
+        +int warmup
+        +update(stats, ts) dict
+        +reset()
+        +state() dict
+    }
+    class FittedModel {
+        +str engine
+        +score(row) float
+    }
+    class Baseline {
+        +list median
+        +list mad
+        +reason(row) str
+    }
+    class ArpEvent {
+        +float ts
+        +str op
+        +str sender_ip
+        +str sender_mac
+        +str target_ip
+    }
+
+    SnapshotBuilder --> IdsEngine : observe() and scan_later()
+    StreamHub --> IdsEngine : interval(), reset_baseline(), get_alerts
+    IdsEngine *-- RulesEngine : layer 1
+    IdsEngine *-- SignatureScanner : layer 2
+    IdsEngine *-- AnomalyDetector : layer 3
+    RulesEngine *-- RuleConfig
+    RulesEngine ..> ArpEvent : reads
+    SignatureScanner ..> BuiltinRules : when no YARA
+    AnomalyDetector o-- FittedModel : trained on a worker thread
+    FittedModel *-- Baseline
+
+    class IdsAlert {
+        <<Dart>>
+        +int id
+        +double ts
+        +String layer
+        +String severity
+        +String rule
+        +bool simulated
+        +ruleName String
+        +route String
+    }
+    class IdsState {
+        <<Dart>>
+        +String status
+        +int warmupProgress
+        +double anomalyScore
+        +bool isAnomaly
+        +List newAlerts
+        +int alertCount
+    }
+    class IdsCapabilities {
+        <<Dart>>
+        +bool enabled
+        +IdsLayerCapability rules
+        +IdsLayerCapability signature
+        +IdsLayerCapability anomaly
+    }
+    class TrafficController {
+        <<Dart>>
+        +IdsState ids
+        +List alerts
+        +addAlerts(list)
+        +replaceAlerts(list)
+        +recentHighAlertIps Set
+    }
+    IdsState *-- IdsAlert
+    TrafficController o-- IdsState
+    TrafficController o-- IdsAlert
+    ConnectionService_ o-- IdsCapabilities
+    class ConnectionService_ {
+        <<Dart ConnectionService>>
+        +idsCapabilities
+        +requestAlerts()
+        +resetIdsBaseline()
+        +simulateAttack(kind)
+    }
+```
+
+The upper half is Python (the backend), the lower half Dart (the app). They only meet through the JSON
+of `docs/api_contract.md`: an `alert` object becomes an `IdsAlert`, the snapshot's `ids` object an
+`IdsState`, and `ids_capabilities` an `IdsCapabilities`.
 
 ---
 
@@ -1077,6 +1283,96 @@ sequenceDiagram
     end
 ```
 
+### 6.8 Switch between real and fake traffic (added 2026-12-11)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as User
+    participant TG as TrafficSourceToggle
+    participant TC as TrafficController
+    participant CS as ConnectionService
+    participant HUB as StreamHub
+    participant SW as SourceSwitcher
+    participant SB as SnapshotBuilder
+    participant Other as Other connected apps
+
+    U->>TG: tap "Fake (test)"
+    TG->>TC: switchSource(fake: true)
+    TC->>CS: setSource("simulate")
+    alt connected
+        CS->>HUB: {"action":"set_source","source":"simulate"}
+        TC-->>TG: switchingSource = true (button off, spinner)
+        HUB->>SW: switch("simulate") in a worker thread
+        alt the new source can start
+            SW->>SW: build Simulator, generation + 1
+            SW->>SW: stop ScapyCapture (its late packets are ignored)
+            SW->>SB: clear() and registry reset (no "This computer" in fake mode)
+            SW->>SW: start Simulator
+            HUB-->>CS: {"type":"source","mode":"simulate","error":null}
+            HUB-->>Other: same source message
+            CS->>TC: sourceModes stream: "simulate"
+            TC->>TC: mode changed: clear history + recorder
+            TC-->>TG: notifyListeners, "Fake (test)" selected, amber notice on every page
+        else real capture cannot start (asked for "real")
+            HUB-->>CS: {"type":"source","mode":"simulate","error":"Packet capture needs ..."}
+            CS->>TC: sourceModes stream: "simulate" (unchanged)
+            TC-->>TG: the reason in red, fake traffic keeps running
+        end
+    else not connected
+        TG-->>U: SnackBar "Not connected to the backend ..."
+    end
+```
+
+---
+
+### 6.9 IDS pipeline: a port scan becomes an alert on the phone (added 2026-12-12)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant CAP as ScapyCapture (capture thread)
+    participant SB as SnapshotBuilder
+    participant IDS as IdsEngine
+    participant R as RulesEngine
+    participant SIG as SignatureScanner (worker thread)
+    participant HUB as StreamHub (event loop)
+    participant AN as AnomalyDetector
+    participant CS as ConnectionService
+    participant TC as TrafficController
+    participant UI as Alerts page, Home card, Topology
+
+    CAP->>SB: add_packet(PacketEvent with flags "S" and payload)
+    SB->>IDS: observe(event), before the capture filter
+    IDS->>R: observe(event)
+    R->>R: sliding window: 20th different port within 10 s
+    R-->>IDS: port_scan alert (high), cooldown 60 s starts
+    IDS->>IDS: add id, ts, simulated, keep in the last 100
+    IDS-->>SB: alert ids for this packet
+    SB->>SB: packet row gets alert_ids
+    SB->>IDS: scan_later(event)
+    IDS->>SIG: submit(event): queue, never waits
+    alt queue full or over 200 scans per second
+        SIG->>SIG: drop and count (shown in /health)
+    else
+        SIG->>SIG: scan payload (yara-x or re), alert only names the rule
+    end
+    loop every interval
+        HUB->>SB: build(): snapshot + window stats
+        HUB->>IDS: interval(stats) in a worker thread
+        IDS->>AN: update(stats): learn or score 0..1
+        AN-->>IDS: status, score, is_anomaly after 3 unusual intervals
+        IDS-->>HUB: ids object with new_alerts
+        HUB-->>CS: snapshot with "ids"
+    end
+    CS->>TC: Snapshot.ids (IdsState)
+    TC->>TC: addAlerts(newAlerts), newest first, once each
+    TC-->>UI: notifyListeners: new row on Alerts, count on the Home card, red ring on the attacker
+```
+
+Steps 1 to 9 run on the capture thread and take microseconds; the slow work (payload scan, model fit and
+score) runs on worker threads, so neither the capture nor the event loop waits.
+
 ---
 
 ## 7. State diagram of the live connection
@@ -1124,6 +1420,8 @@ erDiagram
         float avgKbps
         float peakKbps
         int deviceCount
+        int alertCount
+        int highAlertCount
         map protocols
         array topTalkers
         map location
@@ -1134,7 +1432,8 @@ erDiagram
 
 Field limits: `role` is `user` or `owner`; `name` 1 to 60 characters; `note` up to 500; `setup` is
 `rooted_phone`, `laptop_wifi` or `laptop_browser`; `protocols` up to 10 entries; `topTalkers` up to 5;
-`location` is `{lat, lng, accuracyM}` or null.
+`location` is `{lat, lng, accuracyM}` or null; `alertCount` and `highAlertCount` are optional (both or
+neither), whole numbers from 0 to 1,000,000, and `highAlertCount` is at most `alertCount`.
 
 Path: `users/{uid}` and `users/{uid}/sessions/{sessionId}`. Only `name`, `note` and `updatedAt` of a
 session can change after it is saved; the Owner role is set by hand in the Firebase console.
@@ -1156,3 +1455,9 @@ session can change after it is saved; the Owner role is set by hand in the Fireb
    socket already reports errors?
 10. Draw the sequence for "change the interval to 2 s in Settings" (hint: `_onSettingsChanged` →
     `setInterval` → `set_interval` → broadcast `interval` → `StreamHub._changed`).
+11. In sequence 6.8, what would go wrong without the generation number in `SourceSwitcher`?
+    (Hint: scapy only checks its stop flag when the next packet arrives.)
+12. In sequence 6.9, why does the capture thread hand the payload to a queue instead of scanning it
+    itself? What happens when the queue is full?
+13. In class diagram 5.5, which IDS layer can work on HTTPS traffic, and which cannot? Why?
+14. Why can an alert from fake traffic never look like a real one in the app? Name the field and the widget.

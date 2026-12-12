@@ -56,7 +56,9 @@ def test_ws_refused_without_valid_token(client):
 def test_ws_hello_then_snapshots(client):
     with client.websocket_connect("/ws?token=good-token") as ws:
         hello = ws.receive_json()
+        assert hello.pop("ids_capabilities")["enabled"] is True    # checked in test_ids_engine.py
         assert hello == {"type": "hello", "version": 1, "source": "simulate", "interval_sec": 0.5,
+                         "can_switch_source": True,
                          "capture": {"enabled": True, "filter": {"src": "", "dst": "", "proto": ""}}}
         snap = read_until(ws, "snapshot")
         assert snap["interval_sec"] == 0.5
@@ -144,3 +146,49 @@ def test_bad_filter_messages_get_an_error_and_the_server_keeps_working(client, b
         assert read_until(ws, "error")["type"] == "error"
         ws.send_text(json.dumps({"action": "ping"}))
         assert read_until(ws, "pong")["type"] == "pong"
+
+
+def test_set_source_switches_for_every_client_and_reports_failures(monkeypatch):
+    import main
+    from capture.simulator import Simulator
+
+    class FakeReal(Simulator):                 # behaves like the simulator, but calls itself scapy
+        def __init__(self, on_packet):
+            super().__init__(on_packet)
+            self.name = "scapy"
+
+    allow_real = {"ok": True}
+
+    def factory_for(config):
+        def factory(mode, on_packet, on_bytes):
+            if mode == "simulate":
+                return Simulator(on_packet)
+            if not allow_real["ok"]:
+                raise RuntimeError("Packet capture needs Npcap")
+            return FakeReal(on_packet)
+        return factory
+
+    monkeypatch.setattr(main, "source_factory", factory_for)
+    app = create_app(Config(source="simulate", interval_sec=0.5), FakeVerifier())
+    with TestClient(app) as c:
+        with c.websocket_connect("/ws?token=good-token") as a, \
+                c.websocket_connect("/ws?token=good-token") as b:
+            hello = a.receive_json()
+            b.receive_json()
+            assert hello["source"] == "simulate" and hello["can_switch_source"] is True
+            a.send_text(json.dumps({"action": "set_source", "source": "real"}))
+            for ws in (a, b):                  # both apps hear about the switch
+                state = read_until(ws, "source")
+                assert state["mode"] == "real" and state["source"] == "scapy" and state["error"] is None
+            assert c.get("/health?token=good-token").json()["mode"] == "real"
+
+            a.send_text(json.dumps({"action": "set_source", "source": "simulate"}))
+            assert read_until(a, "source")["mode"] == "simulate"
+
+            allow_real["ok"] = False           # real capture impossible: the old mode stays
+            a.send_text(json.dumps({"action": "set_source", "source": "real"}))
+            failed = read_until(a, "source")
+            assert failed["mode"] == "simulate" and "Npcap" in failed["error"]
+
+            a.send_text(json.dumps({"action": "set_source", "source": "nonsense"}))
+            assert "real" in read_until(a, "error")["message"]

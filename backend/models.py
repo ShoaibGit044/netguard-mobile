@@ -24,3 +24,21 @@ class PacketEvent:
     ack: Optional[int] = None
     window: Optional[int] = None
     raw_hex: Optional[str] = None  # first bytes of the frame as hex (for the hex view)
+    # bytes after the TCP/UDP header (max 4096). Only the IDS signature scanner reads it:
+    # it is never put in a snapshot, the packet list or Firestore.
+    payload: Optional[bytes] = None
+    packet_no: Optional[int] = None  # the "no" it got in the packet list (set by SnapshotBuilder)
+
+
+@dataclass
+class ArpEvent:
+    """One ARP packet ("who has 192.168.1.5?" or "192.168.1.5 is at aa:bb:..").
+
+    Only the intrusion detection uses it (ARP spoofing and host sweeps). It is not
+    counted in the snapshot, because ARP has no IP addresses of its own.
+    """
+    ts: float
+    op: str                        # "request" or "reply"
+    sender_ip: str
+    sender_mac: str
+    target_ip: str

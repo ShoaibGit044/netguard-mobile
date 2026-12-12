@@ -24,13 +24,15 @@ A backend started with `--host 127.0.0.1` pairs only with itself (`hosts: ["127.
 
 With `--web-dir <flutter web build>` the backend also serves the web app at `/` (setup 3).
 
-`/health` answers `{"status":"ok","version":1,"source":"simulate|scapy|procnet","auth":"...","interval_sec":1.0,"clients":1,"capture_error":null}`
+`/health` answers `{"status":"ok","version":1,"source":"simulate|scapy|procnet","mode":"real|simulate","auth":"...","interval_sec":1.0,"clients":1,"capture_error":null,"ids_capabilities":{...}}`
+(`ids_capabilities` is described below; in /health it also has `signature_stats` and `alert_count`.)
 
 ## Messages from the server (every message has a `type`)
 
 ### hello (sent once, right after connecting)
-    {"type":"hello","version":1,"source":"scapy","interval_sec":1.0,
-     "capture":{"enabled":true,"filter":{"src":"","dst":"","proto":""}}}
+    {"type":"hello","version":1,"source":"scapy","interval_sec":1.0,"can_switch_source":true,
+     "capture":{"enabled":true,"filter":{"src":"","dst":"","proto":""}},
+     "ids_capabilities":{...}}          // see "Intrusion detection" below; an older backend leaves it out
 
 ### snapshot (every interval_sec seconds)
     {
@@ -58,9 +60,11 @@ With `--web-dir <flutter web build>` the backend also serves the web app at `/` 
         "flags": null, "seq": null, "ack": null, "window": null,     // TCP only
         "info": "51514 \u2192 53 Len=74",
         "src_mac": "aa:bb:cc:00:11:22", "dst_mac": "aa:bb:cc:00:00:01",
-        "hex": "aabbcc..."                  // first 96 bytes of the frame, as hex text
+        "hex": "aabbcc...",                 // first 96 bytes of the frame, as hex text
+        "alert_ids": []                     // ids of the IDS alerts this packet caused (empty when clean)
       }],
-      "capture": {"enabled": true, "filter": {"src": "", "dst": "", "proto": ""}}
+      "capture": {"enabled": true, "filter": {"src": "", "dst": "", "proto": ""}},
+      "ids": {...}                          // intrusion detection, see below (an older backend leaves it out)
     }
 `proto` is one of TCP, UDP, DNS, HTTP, HTTPS, ICMP, OTHER. `role` is gateway, local or remote.
 Empty protocols are left out of `by_protocol`. In the /proc/net fallback, packet `length` and
@@ -74,6 +78,12 @@ Fields a source cannot provide are `null` (the /proc/net fallback has no packet 
 ### capture_state (sent to every client when capture is switched or the filter changes)
     {"type":"capture_state","enabled":true,"filter":{"src":"192.168.1.","dst":"","proto":"TCP"}}
 
+### source (sent to every client after a switch between real and fake traffic)
+    {"type":"source","source":"scapy","mode":"real","capture_error":null,"error":null,"ids_capabilities":{...}}
+If the switch could not be done (for example real capture without Npcap), only the app that asked gets
+this message, with `error` set and the old `source` / `mode` unchanged. The hello message carries
+`"can_switch_source": true`; an older backend leaves it out.
+
 ### interval (sent to every client when someone changes the interval)
     {"type":"interval","interval_sec":2.0}
 
@@ -86,15 +96,88 @@ Fields a source cannot provide are `null` (the /proc/net fallback has no packet 
     {"action":"set_capture","enabled":false}       // capture off / on (snapshots keep coming, with zero traffic)
     {"action":"set_filter","src":"192.168.1.","dst":"","proto":"TCP"}   // capture only matching packets
     {"action":"clear_filter"}
+    {"action":"set_source","source":"real"}        // "real" (network card) or "simulate" (fake traffic)
+    {"action":"get_alerts"}                        // answer: an alerts message (the last 100 alerts)
+    {"action":"reset_ids_baseline"}                // the anomaly layer learns "normal traffic" again
+    {"action":"simulate_attack","kind":"portscan"} // fake attack for the IDS demo: portscan | synflood |
+                                                   // signature | arpspoof (only while the source is simulate)
     {"action":"ping"}
 Filter fields (all optional, empty = any): `src` and `dst` are an exact IP, a prefix such as `192.168.1.`
 or `192.168.1.*`, or a network such as `192.168.1.0/24`; `proto` is one of the protocol names above.
 A packet that does not match is thrown away before any number is made, so every chart, table and total
 only contains matching traffic. This is a software filter, not a kernel BPF filter, and byte totals of the
 /proc/net fallback cannot be filtered (they are ignored while a filter is active). A bad value gets an
-`error` message and the old filter stays. Capture and filter are shared by all connected apps.
+`error` message and the old filter stays. Capture, filter and the traffic source are shared by all
+connected apps. A source switch clears the counts, so real and fake numbers never mix.
 The interval is shared by all connected apps (one timer), and the server keeps the connection alive
 with WebSocket pings every 20 seconds.
+
+## Intrusion detection (IDS)
+Three layers, see `backend/ids/`. Layers `rules` and `signature` see every packet while capture is on, also the
+ones the capture filter hides (a filter must not hide an attack); `anomaly` uses the filtered numbers.
+Capture off pauses the IDS. All fields below are additions: an app that does not know them can ignore
+them, and the app must accept a snapshot without `ids` (older backend). The protocol version stays 1.
+
+| Layer | What it reads | Engine (first one installed wins) |
+|---|---|---|
+| `rules` | packet headers and ARP: port scan, host sweep, SYN flood, ICMP flood, ARP spoofing, new device | built-in, always |
+| `signature` | payload of cleartext packets (HTTP, DNS, FTP, Telnet; not HTTPS) | `yara-x`, `yara`, `builtin` (Python re) |
+| `anomaly` | the numbers of each interval | `pyod`, `sklearn`, `zscore` (`--ids-model`) |
+
+### ids_capabilities (in hello, source and /health)
+    {"enabled": true,
+     "rules":     {"engine":"builtin","status":"active","reason":null},
+     "signature": {"engine":"yara-x","status":"active","reason":null,"default_rules":6,"user_rule_files":0,
+                   "rule_errors":[{"file":"bad.yar","error":"..."}],
+                   "note":"only cleartext traffic (HTTP, DNS, FTP, Telnet) can be read, not HTTPS"},
+     "anomaly":   {"engine":"zscore","status":"active","reason":"pyod not installed, sklearn not installed"}}
+`status` is `active`, `limited` (the `procnet` source has no packets or payloads: `reason` says why) or `off`
+(`--ids off`, then `enabled` is false). `reason` also names a missing library, e.g. `"yara-x not installed"`.
+
+### ids (in every snapshot)
+    "ids": {
+      "enabled": true,
+      "layers": {"rules":"active","signature":"active","anomaly":"active"},
+      "status": "warming_up",               // off | warming_up | active
+      "warmup_progress": 34, "warmup_target": 60,   // intervals with traffic learned so far
+      "anomaly_score": null,                // 0.0 (normal) .. 1.0 (very unusual); null while warming up
+      "is_anomaly": false,                  // true after 3 unusual intervals in a row
+      "top_reason": null,                   // e.g. "packets/s 8x normal" when the interval is unusual
+      "new_alerts": [ <alert>, ... ],       // alerts since the last snapshot
+      "alert_count": 12,                    // all alerts since the backend started
+      "high_alert_count": 3                 // of which severity "high"
+    }
+
+### alert
+    {"id": 17, "ts": 1790000000.123,        // unix seconds, like "timestamp"
+     "layer": "rules",                      // rules | signature | anomaly
+     "severity": "high",                    // info | low | medium | high
+     "rule": "port_scan",
+     "description": "192.168.1.66 tried 20 different ports on 192.168.1.29 within 10 s",
+     "src": "192.168.1.66", "dst": "192.168.1.29", "sport": null, "dport": null, "proto": "TCP",
+     "simulated": false}                    // true when made while the fake traffic source runs
+Rules: `port_scan`, `host_sweep`, `syn_flood`, `icmp_flood`, `arp_spoof`, `new_device` (layer rules);
+`sql_injection`, `command_injection`, `directory_traversal`, `scanner_user_agent`,
+`http_basic_auth_cleartext`, `eicar_test_file` and any user YARA rule (layer signature);
+`traffic_anomaly` (layer anomaly). Fields a layer does not know are null (an anomaly has no addresses).
+An alert never contains payload bytes or the matched text.
+
+### alerts (answer to get_alerts, only to the app that asked)
+    {"type":"alerts","alerts":[ <alert>, ... ]}      // oldest first, at most 100
+
+### attack_sent (answer to simulate_attack, only to the app that asked)
+    {"type":"attack_sent","kind":"portscan","packets":30,"simulated":true}
+The fake packets go through the normal pipeline, so the alerts arrive in the next snapshots' `new_alerts`,
+all with `"simulated": true`. Each press picks another fake victim, so a second press inside the 60 s
+cooldown still gives an alert. In real capture the answer is
+`{"type":"error","message":"simulate_attack works only in simulation mode (fake traffic)"}`.
+See `docs/ids_demo.md` for the demo, also with real attacks from a second device.
+
+### ids_baseline_reset (sent to every client after reset_ids_baseline)
+    {"type":"ids_baseline_reset"}
+The anomaly layer also starts learning again by itself after `set_source`, `set_filter`, `clear_filter`,
+and after `set_interval` or `set_capture` when the value really changes (the app sends its interval on
+every connect; that alone does not reset it).
 
 ## Notes
 * Firebase ID tokens last about one hour. The app must get a fresh token (`getIdToken()`) before each (re)connect.

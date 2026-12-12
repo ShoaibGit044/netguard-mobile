@@ -9,7 +9,7 @@ import threading
 import time
 from collections import Counter
 from dataclasses import dataclass
-from typing import Dict, Optional
+from typing import Dict, Iterable, Optional
 
 from devices import guess_device
 from models import PacketEvent
@@ -55,8 +55,9 @@ class Endpoint:
 class EndpointRegistry:
     """Remembers every endpoint seen, with running totals."""
 
-    def __init__(self, max_endpoints: int = 500):
+    def __init__(self, max_endpoints: int = 500, own_ips: Iterable[str] = ()):
         self.max_endpoints = max_endpoints
+        self.own_ips = set(own_ips)               # addresses of the computer running the backend
         self.endpoints: Dict[str, Endpoint] = {}
         self.gateway_votes: Counter = Counter()   # MAC that receives packets for remote IPs
         self.mac_to_ip: Dict[str, str] = {}       # MAC -> private IP seen sending from it
@@ -91,6 +92,15 @@ class EndpointRegistry:
             if len(self.endpoints) > self.max_endpoints:
                 self._evict()
 
+    def reset(self, own_ips: Iterable[str] = ()) -> None:
+        """Forget everything (used when switching between real and fake traffic)."""
+        with self.lock:
+            self.endpoints.clear()
+            self.gateway_votes.clear()
+            self.mac_to_ip.clear()
+            self.ip_to_mac.clear()
+            self.own_ips = set(own_ips)
+
     def _evict(self) -> None:
         oldest = min(self.endpoints.values(), key=lambda e: e.last_seen)
         del self.endpoints[oldest.ip]
@@ -123,5 +133,5 @@ class EndpointRegistry:
         """MAC address and a best-guess device type for the topology map."""
         with self.lock:
             mac = self.ip_to_mac.get(ip)
-        device_type, label = guess_device(ip, role, mac)
+        device_type, label = guess_device(ip, role, mac, is_self=ip in self.own_ips)
         return {"mac": mac, "device_type": device_type, "name": label}

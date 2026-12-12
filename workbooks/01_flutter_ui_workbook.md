@@ -1,9 +1,9 @@
 # Workbook 1 — The Flutter UI and its Design
 
-NetGuard Mobile 2.0 · `app_claude/` · Flutter 3.47 / Dart 3.13 · Android + Web
+NetGuard Mobile 2.0 · `app/` · Flutter 3.47 / Dart 3.13 · Android + Web
 
 This workbook walks through the app the way a user meets it: from `main()` to the login screen,
-through the first-run setup, into the shell with its eight pages. Each part explains **what you see**,
+through the first-run setup, into the shell with its nine pages. Each part explains **what you see**,
 **which file builds it**, and **why it is designed that way**. Each part ends with exercises.
 
 ---
@@ -11,7 +11,7 @@ through the first-run setup, into the shell with its eight pages. Each part expl
 ## Part 0 — The map of the app
 
 ```
-app_claude/lib/
+app/lib/
 ├── main.dart              start Firebase, load settings, runApp
 ├── app.dart               MaterialApp.router + light/dark theme switch
 ├── router.dart            every route + the login/setup redirect
@@ -132,7 +132,7 @@ navigate by hand after login.
 | Auth | `/login`, `/register` | full screens |
 | First run | `/setup`, `/pair` | full screens |
 | Pushed on top | `/settings`, `/users`, `/sessions/:id`, `/packet/:no` | path parameters; `/packet/:no` also passes the row through `state.extra` |
-| **Inside the shell** | `/`, `/throughput`, `/protocols`, `/talkers`, `/packets`, `/heatmap`, `/topology`, `/sessions` | `ShellRoute` → `AppShell`; `NoTransitionPage` so switching tabs is instant |
+| **Inside the shell** | `/`, `/throughput`, `/protocols`, `/talkers`, `/packets`, `/heatmap`, `/topology`, `/alerts`, `/sessions` | `ShellRoute` → `AppShell`; `NoTransitionPage` so switching tabs is instant |
 
 > **Exercise 3.1** Why does `/packet/:no` accept both a path number and `extra`? (Look at
 > `PacketDetailScreen`: if the app is reloaded on the web, `extra` is lost and it falls back to
@@ -176,6 +176,8 @@ Every signed-in page sits in the same frame:
 ┌──────────────────────────────────────────────┐
 │ [shield|←]  Page title       [👥] [⚙] [⎋]    │  AppBar  (👥 only for the Owner)
 ├──────────────────────────────────────────────┤
+│ ⓘ Fake traffic (test mode): this is not ...  │  _FakeTrafficNotice (only in fake mode)
+├──────────────────────────────────────────────┤
 │                                              │
 │                 page content                 │  child from the ShellRoute
 │                                              │
@@ -189,29 +191,97 @@ Every signed-in page sits in the same frame:
 
 * `initState` → `AppServices.traffic.start()` (opens the WebSocket); `dispose` → `stop()`.
   **The live link exists exactly as long as the signed-in screens are visible.**
-* `navPages` (8 entries) is the single source of truth for the footer *and* the Home tiles.
+* `navPages` (9 entries; **Alerts** added 2026-12-12) is the single source of truth for the footer *and* the Home tiles.
 * The footer is a horizontal `ListView` of 78 px items; when the route changes it auto-scrolls the
-  selected item into the middle (`_scrollToSelected`). This keeps 8 tabs usable on a narrow phone.
+  selected item into the middle (`_scrollToSelected`). This keeps 9 tabs usable on a narrow phone.
 * The status dot uses the semantic colours: green / amber / red.
+* **Fake traffic notice (added 2026-12-11).** While the backend sends made-up traffic
+  (`AppServices.connection.backendSource == 'simulate'`), a thin amber strip sits above every page.
+  The body is a `Column` of the notice and `Expanded(child: page)`, so the page keeps the rest of the
+  height. This came from a real demo: fake data shown only as a small line on Home was taken for a
+  real capture.
 
 ---
 
-## Part 6 — The eight pages
+## Part 6 — The nine pages
 
 | Page | File | Main widget(s) | What to notice in the design |
 |---|---|---|---|
-| **Home** | `home_screen.dart` | `SourceBadge`, 4 × `_Stat` cards, buttons, page tiles | Simulation warning in amber; tile grid is 2 columns on phones, 3 at ≥700 px (`LayoutBuilder`) |
+| **Home** | `home_screen.dart` | `SourceBadge`, **`TrafficSourceToggle`**, 4 × `_Stat` cards, **`IdsCard`**, buttons, page tiles | "Traffic source" switch **Real traffic / Fake (test)** (see 6.1); IDS card (see 6.2); tile grid is 2 columns on phones, 3 at ≥700 px (`LayoutBuilder`) |
 | **Throughput** | `chart_pages.dart` → `widgets/throughput_chart.dart` | fl_chart `LineChart` (area) | `SegmentedButton` switches Kbps ↔ pkt/s; last 60 snapshots |
 | **Protocols** | `widgets/breakdown_chart.dart` | `PieChart` or stacked `BarChart` | two switches: Protocol ↔ Device, pie ↔ stacked (Settings) |
 | **Talkers** | `widgets/talkers_table.dart` | sortable table | Total / In / Out, *Now* vs *Total*, tap column to sort, search; tap row → `device_sheet.dart` |
 | **Packets** | `packets_page.dart`, `packet_filter_bar.dart`, `packet_list.dart`, `packet_details.dart` | Wireshark-style | rows tinted by protocol colour; **≥720 px: details under the table; phone: push `/packet/:no`** |
 | **Heatmap** | `widgets/heatmap.dart` | custom grid | adjacency matrix V1…Vn, size 4/6/8 via `SegmentedButton`, colour scale legend |
-| **Topology** | `widgets/topology_map.dart` | `CustomPaint` (fixed, no zoom) | router centre, local ring, remote outer ring; line width = traffic; **node size by device type** (`nodeRadius` in `utils/device_types.dart`: router 22 › server/computer 17 › dns/tv 16 › virtual 15 › printer 14 › phone/pi/unknown 13 › IoT 11); tap a node (hit area = its size + 12 px) |
+| **Topology** | `widgets/topology_map.dart` | `CustomPaint` (fixed, no zoom) | router centre, local ring, remote outer ring; line width = traffic; **node size by device type** (`nodeRadius` in `utils/device_types.dart`: router 22 › server/computer 17 › dns/tv 16 › virtual 15 › printer 14 › phone/pi/unknown 13 › IoT 11); tap a node (hit area = its size + 12 px); **red ring** = a high IDS alert from this device in the last 2 minutes (6.2) |
+| **Alerts** | `alerts_page.dart` → `widgets/ids_widgets.dart` (`AlertsView`, `AlertTile`) | list newest first | severity chips filter, grey **Simulated** tag, tap for a details sheet, empty state explains the three layers (6.2) |
 | **Sessions** | `sessions_page.dart`, `session_detail_screen.dart` | `StreamBuilder` on Firestore | `Hero` icon into details; detail tabs Summary / Devices (`DataTable`) / Protocols |
 
 Plus: **Settings** (`settings_screen.dart`, grouped in `SectionCard`s: setup & pairing, Test
-connection, interval, rows, chart type, theme, clear charts, reset) and **Registered users**
+connection, interval, rows, **intrusion detection**, chart type, theme, clear charts, reset) and **Registered users**
 (`registered_users_screen.dart`, Owner only).
+
+### 6.1 The traffic source toggle — `widgets/traffic_source_toggle.dart` (added 2026-12-11)
+
+```
+Traffic source
+┌──────────────────┬──────────────┐
+│ 📶 Real traffic  │ 🧪 Fake (test)│   SegmentedButton<bool>
+└──────────────────┴──────────────┘
+Packets from the network card of the computer running the backend.
+```
+
+* A `StatelessWidget` inside Home's `ListenableBuilder`, so it redraws with every change of
+  `TrafficController`.
+* Hidden until the app is connected and the backend has said which mode it is in (`sourceMode`).
+* `onSelectionChanged` → `TrafficController.switchSource(fake: …)` → the `set_source` message.
+  While the answer is on its way the button is disabled and a small spinner shows (`switchingSource`).
+* Not connected → `SnackBar` "Not connected to the backend …".
+* The backend could not start real capture (no Npcap / no rights) → the reason in red
+  (`context.bad`) under the button; fake traffic keeps running.
+* An older backend without the feature → one grey line instead of the button.
+* After a switch the charts start empty (`TrafficController._onSourceMode` calls `_clearAll()`),
+  because real and fake numbers must not mix. The topology then shows the laptop as
+  **"This computer (runs NetGuard)"** in real mode.
+
+> **Exercise 6.1** Why is the toggle's state read from the backend's answer and not set at once when
+> the user taps? (Hint: two apps can be connected, and real capture may fail.)
+
+### 6.2 Intrusion detection in the app (added 2026-12-12)
+
+Three places, all fed by `TrafficController.ids` and `TrafficController.alerts`:
+
+```
+Home: IdsCard                                   Alerts page: AlertsView
+┌───────────────────────────────────────┐       [All (4)] [High (1)] [Medium (2)] [Low (0)] [Info (1)]
+│ 🛡 Intrusion detection    Open alerts │       ┌───────────────────────────────────────┐
+│ Learning normal traffic: 34 of 60     │       │ 10:02:11 [HIGH] Header rules  Simulated│
+│ ▓▓▓▓▓▓▓▓▓▓▓░░░░░░░░                   │       │ Port scan                             │
+│ Anomaly score  Alerts  High           │       │ 192.168.1.66 -> 192.168.1.10          │
+│ -              4       1              │       └───────────────────────────────────────┘
+│ ● Header rules: active (built-in)     │         tap → bottom sheet with every field
+│ ● Payload signatures: active (yara-x) │
+│ ● Anomaly score: active (pyod)        │
+└───────────────────────────────────────┘
+```
+
+* **Design:** the existing cards and chips, the theme's `context.bad` (high), `context.warn` (medium),
+  primary (low) and muted (info). No flashing, glow or animation: a security screen must stay calm and
+  readable. The progress bar while learning is a plain `LinearProgressIndicator` with a value.
+* **Honesty:** every alert from fake traffic carries the grey outlined **Simulated** tag, in the list and in
+  the details sheet. A missing `simulated` field counts as *not* simulated.
+* **Pure widgets:** `IdsCard` and `AlertsView` get their data as parameters, so the widget tests build them
+  without Firebase or a WebSocket. `AlertsPage` only connects them to `AppServices`.
+* **Topology:** `TopologyMap(alertIps: traffic.recentHighAlertIps)` draws a 3 px ring in `context.bad`
+  around those devices and adds a legend entry; the device list says "high alert".
+* **Settings → Intrusion detection:** "Re-learn normal traffic" (`reset_ids_baseline`). With fake traffic
+  only, four test attack buttons (`simulate_attack`: port scan, SYN flood, SQL injection + EICAR, ARP
+  spoofing). Answers come back as `SnackBar`s through `ConnectionService.idsNotes`.
+* **Older backend:** no `ids_capabilities` and no `ids` → the card and the Alerts page say "This backend has
+  no intrusion detection" instead of showing zeros.
+
+> **Exercise 6.2** Why does `TrafficController.replaceAlerts` replace the whole list instead of merging,
+> when the `alerts` answer arrives after a reconnect? (Hint: what happens to alert ids when the backend restarts?)
 
 ### Responsive design
 1. **Phone-first layouts that adapt with `LayoutBuilder` breakpoints** (700 px for tiles, 720 px for
@@ -286,8 +356,11 @@ NetGuard uses only Flutter's built-in tools — no Provider/Bloc:
 | `flutter test test/unit` | models & logic against 30 real backend snapshots |
 | `flutter test test/widget` | packet layers + hex dump, heatmap size switch, talkers sort, setup cards, themes |
 | `test/unit/layout_rules_test.dart` | desktop scale factor, node sizes by device type, `UiScale` logical size |
-| `flutter test` | all **43 tests pass** (2026-12-06) |
-| `flutter build web --release` / `flutter build apk --debug` | build checks |
+| `test/unit/traffic_source_test.dart` | hello with/without `can_switch_source`, a switch, a failed switch keeps the mode |
+| `test/unit/ids_test.dart` | snapshots with and without `ids`, bad alert fields, `ids_capabilities`, alert list limits, red-ring rule |
+| `test/widget/ids_widgets_test.dart` | Alerts page list, filter, details, empty states; Home IDS card learning / unusual / off / old backend / limited |
+| `flutter test` | all **63 tests pass** (2026-12-12; 46 on 2026-12-11, 43 on 2026-12-06) |
+| `flutter build web --release` / `flutter build apk --release` | build checks (release APK 72.3 MB, 2026-12-11) |
 
 > **Final exercise.** Add a fourth `_Stat` card on Home showing the number of saved sessions. Which
 > service would you call, and which builder type would you use?

@@ -21,3 +21,7 @@ class Config:
     web_dir: Optional[str] = None        # a Flutter web build to serve at / (setup 3)
     show_qr: bool = True                 # print the pairing QR code in the terminal
     list_ifaces: bool = False            # --list-ifaces: print network cards and exit
+    ids: bool = True                     # --ids on|off: intrusion detection
+    ids_model: str = "auto"              # --ids-model auto|pyod|sklearn|zscore (anomaly layer)
+    rules_dir: Optional[str] = None      # --rules-dir: extra .yar files (default backend/rules)
+    ids_warmup: int = 60                 # --ids-warmup: intervals with traffic to learn from

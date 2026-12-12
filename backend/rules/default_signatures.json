@@ -1,0 +1,69 @@
+{
+  "about": "NetGuard built-in payload signatures (IDS layer 2). Each pattern is a regex (case is ignored) or hex_parts (hex text, joined when loaded). A rule matches when any of its patterns is found. Payloads are only readable for cleartext traffic (HTTP, DNS, FTP, Telnet), not HTTPS. The EICAR rule is stored as split hex parts so antivirus programs do not delete this file.",
+  "signatures": [
+    {
+      "name": "sql_injection",
+      "severity": "high",
+      "tags": ["web", "injection"],
+      "description": "SQL injection attempt in a request (for example ' OR 1=1 or UNION SELECT)",
+      "patterns": [
+        {"regex": "(%27|')(%20|\\+|\\s)*or(%20|\\+|\\s)+(%27|')?1(%27|')?(%20|\\+|\\s)*(=|%3d)(%20|\\+|\\s)*(%27|')?1"},
+        {"regex": "union(%20|\\+|\\s)+(all(%20|\\+|\\s)+)?select(%20|\\+|\\s)"},
+        {"regex": "(;|%3b)(%20|\\+|\\s)*drop(%20|\\+|\\s)+table"},
+        {"regex": "(sleep|benchmark)(%20|\\s)*\\((%20|\\s)*[0-9]+"}
+      ]
+    },
+    {
+      "name": "command_injection",
+      "severity": "high",
+      "tags": ["shell", "injection"],
+      "description": "Command injection or reverse shell text (for example /bin/sh -i or bash >& /dev/tcp/)",
+      "patterns": [
+        {"regex": "/bin/(ba)?sh(%20|\\+|\\s)+-i"},
+        {"regex": "/dev/tcp/[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}/[0-9]+"},
+        {"regex": "(^|[^a-z])nc(\\.exe)?(%20|\\+|\\s)+(-[a-z]+(%20|\\+|\\s)+)*-e(%20|\\+|\\s)+[a-z/\\\\]"},
+        {"regex": "(;|%3b|\\||%7c)(%20|\\+|\\s)*(wget|curl)(%20|\\+|\\s)+http"}
+      ]
+    },
+    {
+      "name": "directory_traversal",
+      "severity": "medium",
+      "tags": ["web", "traversal"],
+      "description": "Directory traversal attempt (../../ or a request for /etc/passwd)",
+      "patterns": [
+        {"regex": "(\\.\\.|%2e%2e)(/|%2f|\\\\|%5c)(\\.\\.|%2e%2e)(/|%2f|\\\\|%5c)"},
+        {"regex": "/etc/(passwd|shadow)"},
+        {"regex": "(%2f|/)windows(%2f|/)win\\.ini"}
+      ]
+    },
+    {
+      "name": "scanner_user_agent",
+      "severity": "medium",
+      "tags": ["web", "scanner"],
+      "description": "A known attack tool is visiting a web server (sqlmap, Nikto or the Nmap scripting engine)",
+      "patterns": [
+        {"regex": "user-agent:[^\\r\\n]{0,200}(sqlmap|nikto|nmap scripting engine)"}
+      ]
+    },
+    {
+      "name": "http_basic_auth_cleartext",
+      "severity": "medium",
+      "tags": ["web", "credentials"],
+      "description": "A password was sent in clear text with HTTP Basic Auth (anyone on the network can read it)",
+      "patterns": [
+        {"regex": "authorization:[ \\t]*basic[ \\t]+[a-z0-9+/=]{4,}"}
+      ]
+    },
+    {
+      "name": "eicar_test_file",
+      "severity": "high",
+      "tags": ["malware", "test"],
+      "description": "The EICAR antivirus test file was sent over the network (harmless, used to test detection)",
+      "patterns": [
+        {"hex_parts": ["58354f2150254041505b345c505a58353428505e29374",
+                       "34329377d2445494341522d5354414e444152442d414e",
+                       "544956495255532d544553542d46494c452124482b482a"]}
+      ]
+    }
+  ]
+}

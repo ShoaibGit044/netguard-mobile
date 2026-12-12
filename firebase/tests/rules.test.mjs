@@ -132,6 +132,28 @@ describe('users/{uid}/sessions/{id}', () => {
       await assertFails(setDoc(doc(db(ALICE), `users/alice/sessions/bad${i}`), session(bad)));
     }
   });
+  test('IDS counts: both or neither, whole numbers, high <= all', async () => {
+    await assertSucceeds(setDoc(doc(db(ALICE), 'users/alice/sessions/ids1'), session({ alertCount: 12, highAlertCount: 3 })));
+    await assertSucceeds(setDoc(doc(db(ALICE), 'users/alice/sessions/ids2'), session({ alertCount: 0, highAlertCount: 0 })));
+    await assertSucceeds(setDoc(doc(db(ALICE), 'users/alice/sessions/ids3'), session({ alertCount: 1000000, highAlertCount: 1000000 })));
+    const bad = [
+      { alertCount: 5 },                                   // high count missing
+      { highAlertCount: 1 },                               // all count missing
+      { alertCount: -1, highAlertCount: 0 },
+      { alertCount: 1.5, highAlertCount: 0 },
+      { alertCount: '7', highAlertCount: 0 },
+      { alertCount: 1000001, highAlertCount: 0 },
+      { alertCount: 2, highAlertCount: 3 },                // more high alerts than alerts
+      { alertCount: 2, highAlertCount: -1 },
+      { alertCount: 2, highAlertCount: 0, alerts: [{ rule: 'port_scan' }] },   // the alerts themselves
+    ];
+    for (const [i, extra] of bad.entries()) {
+      await assertFails(setDoc(doc(db(ALICE), `users/alice/sessions/idsbad${i}`), session(extra)));
+    }
+  });
+  test('the IDS counts cannot be changed later', async () => {
+    await assertFails(updateDoc(doc(db(BOB), 'users/bob/sessions/s1'), { alertCount: 0, highAlertCount: 0, updatedAt: serverTimestamp() }));
+  });
   test('a user lists and reads their own sessions only', async () => {
     await assertSucceeds(getDocs(collection(db(BOB), 'users/bob/sessions')));
     await assertFails(getDocs(collection(db(ALICE), 'users/bob/sessions')));

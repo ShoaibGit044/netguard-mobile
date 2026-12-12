@@ -12,21 +12,27 @@ WebSocket.
 
 | File | Lines | Role |
 |---|---|---|
-| `main.py` | 256 | command line, builds the FastAPI app: `/health`, `/ws`, `/pair`, `/pair.json`, static web hosting |
-| `config.py` | 23 | `Config` dataclass, limits (interval 0.5–10 s, protocol version 1) |
-| `models.py` | 26 | `PacketEvent` — one observed packet |
-| `capture/scapy_capture.py` | 113 | real capture (Npcap on Windows, root on Linux/Termux) |
+| `main.py` | 301 | command line, builds the FastAPI app: `/health`, `/ws`, `/pair`, `/pair.json`, static web hosting |
+| `config.py` | 27 | `Config` dataclass, limits (interval 0.5–10 s, protocol version 1), IDS options |
+| `models.py` | 44 | `PacketEvent` (one observed packet, now with `payload` for the IDS only) and `ArpEvent` |
+| `capture/scapy_capture.py` | 144 | real capture (Npcap on Windows, root on Linux/Termux); also ARP packets and payloads for the IDS |
 | `capture/proc_net_capture.py` | 133 | no-root fallback: reads `/proc/net/*` (Linux/Android) |
-| `capture/simulator.py` | 96 | fake but realistic traffic (`--source simulate`) |
+| `capture/simulator.py` | 144 | fake but realistic traffic (`--source simulate`) and the fake attacks for the IDS demo |
 | `protocols.py` | 32 | ports → TCP/UDP/DNS/HTTP/HTTPS/ICMP/OTHER, Wireshark-style *Info* text |
 | `capture_filter.py` | 75 | src / dst / proto filter (exact, prefix, `*`, CIDR) |
 | `discovery.py` | 127 | `EndpointRegistry`: every IP seen, running totals, gateway guess |
 | `devices.py` | 61 | device-type guess (router, dns, server, virtual, raspberry-pi, iot, phone, device) |
-| `snapshot.py` | 136 | `SnapshotBuilder`: adds packets of one interval into one JSON snapshot |
-| `streaming.py` | 114 | `StreamHub`: the timer, broadcasts, handles app commands |
+| `snapshot.py` | 176 | `SnapshotBuilder`: adds packets of one interval into one JSON snapshot |
+| `streaming.py` | 187 | `StreamHub`: the timer, broadcasts, handles app commands (also the IDS ones) |
 | `auth.py` | 103 | Firebase ID-token check: `firebase-admin`, `google-auth` or `none` |
 | `netinfo.py`, `pairing_page.py` | 87 + 37 | the laptop's LAN addresses, the QR pairing page |
-| `tests/` | 7 files | **79 pytest tests** |
+| `ids/__init__.py` | 180 | `IdsEngine`: the three IDS layers and the last 100 alerts (Part 10) |
+| `ids/rules_engine.py` | 262 | IDS layer 1: header rules |
+| `ids/signature_scanner.py` | 298 | IDS layer 2: payload signatures (yara-x / yara / re) |
+| `ids/anomaly.py` | 293 | IDS layer 3: anomaly score (PyOD / scikit-learn / z-score) |
+| `rules/default_signatures.json` | 69 | the built-in signatures |
+| `requirements-ids.txt` | | optional IDS engines (not needed to run) |
+| `tests/` | 14 files | **146 pytest tests** |
 
 ---
 
@@ -37,12 +43,15 @@ WebSocket.
      │  (scapy sniff thread │ /proc/net poll thread │ simulator thread)
      ▼
  PacketEvent ──► SnapshotBuilder.add_packet()          ◄── capture thread
-                   ├─ capture off? filter rejects? → drop
+                   ├─ capture off? → drop
+                   ├─ IdsEngine.observe()               IDS layer 1 sees EVERY packet (Part 10)
+                   ├─ filter rejects? → drop (payload still goes to the IDS signature queue)
                    ├─ EndpointRegistry.observe()        running totals, MAC votes
                    └─ window counters: by_protocol, endpoints in/out, links, recent 50 packets
                                    │
  StreamHub.run()  every interval_sec   ◄── asyncio event loop
      └─ snapshot = builder.build(elapsed)   → resets the window counters
+     └─ snapshot["ids"] = IdsEngine.interval(stats)   (worker thread: anomaly score + new alerts)
      └─ broadcast(snapshot) to every WebSocket client (2 s timeout, dead clients dropped)
 ```
 
@@ -152,11 +161,24 @@ Full contract: `docs/api_contract.md`.
 
 CORS is open (`*`) so the web app can call `/health` from any origin.
 
+### `SourceSwitcher` (`capture/switcher.py`, added 2026-12-11)
+The app's "Real traffic / Fake (test)" toggle. It holds the capture source in use and swaps it while
+the server runs:
+1. build the new source with `source_factory(config)` (`real` = scapy, else /proc/net; `simulate` = simulator).
+   If that fails (no Npcap / no rights) a `RuntimeError` is raised and **the old source keeps running**.
+2. stop the old source, clear the snapshot counts and the endpoint registry (the old numbers belong to
+   the other mode),
+3. mark the laptop's own IPs as "This computer" only in real mode, then start the new source.
+
+Every source gets callbacks with a **generation number**. A packet that a stopped scapy thread still
+delivers has an old number and is thrown away, so fake and real packets never mix.
+
 ### `StreamHub`
 * `run()` — the timer loop. It waits on an `asyncio.Event` with a timeout; when the interval changes
   the event fires, so a new interval applies **immediately** instead of after the old wait.
 * `handle_message()` — commands from the app: `set_interval`, `set_capture`, `set_filter`,
-  `clear_filter`, `ping`. Anything wrong → `{"type":"error","message":...}`; **the connection is
+  `clear_filter`, `set_source`, `ping`, and since 2026-12-12 `get_alerts`, `reset_ids_baseline`,
+  `simulate_attack` (Part 10). Anything wrong → `{"type":"error","message":...}`; **the connection is
   never dropped for a bad message.**
 * `broadcast()` — sends to all clients in parallel (`asyncio.gather`), 2 s timeout each, removes dead
   or slow clients. Interval, capture and filter changes are broadcast, so **every connected app sees
@@ -180,14 +202,17 @@ Verification runs in `asyncio.to_thread` so a slow certificate download never fr
 ## Part 8 — Running it
 
 ```powershell
-# one time (done 2026-12-06): venv in netguard_claude\.venv
+# one time (done 2026-12-06): venv in netguard\.venv
 python -m venv .venv ; .venv\Scripts\pip install -r backend\requirements.txt pytest httpx
 
 cd backend
-..\.venv\Scripts\python main.py --source simulate --auth none                       # fake traffic
-..\.venv\Scripts\python main.py --auth google-auth --project-id netguard-a991d      # real (Admin + Npcap)
-..\.venv\Scripts\python main.py --source simulate --auth none --host 127.0.0.1 --web-dir ..\app_claude\build\web   # setup 3
-..\.venv\Scripts\python -m pytest -q                                                 # 79 tests
+..\.venv\Scripts\python main.py --auth none                                         # real traffic (Npcap)
+..\.venv\Scripts\python main.py --auth google-auth --project-id netguard-a991d      # real + login check
+..\.venv\Scripts\python main.py --auth none --host 127.0.0.1 --web-dir ..\app\build\web   # setup 3, real
+..\.venv\Scripts\python main.py --source simulate --auth none                       # fake traffic, tests only
+..\.venv\Scripts\python main.py --auth none --ids off                               # without intrusion detection
+..\.venv\Scripts\pip install -r requirements-ids.txt                                # optional IDS engines (done 2026-12-12)
+..\.venv\Scripts\python -m pytest -q                                                 # 146 tests
 ```
 
 Start scripts: `scripts/start_laptop_wifi.ps1` (setup 2), `scripts/start_laptop_browser.ps1`
@@ -195,7 +220,7 @@ Start scripts: `scripts/start_laptop_wifi.ps1` (setup 2), `scripts/start_laptop_
 
 ---
 
-## Part 9 — Tests (`backend/tests`, 79 passing)
+## Part 9 — Tests (`backend/tests`, 146 passing on 2026-12-12)
 
 | File | What it proves |
 |---|---|
@@ -205,7 +230,92 @@ Start scripts: `scripts/start_laptop_wifi.ps1` (setup 2), `scripts/start_laptop_
 | `test_discovery.py` | gateway from MAC votes and fallback, roles, registry cap |
 | `test_snapshot.py` | protocol rules, numbers, window vs totals, in/out, filters (prefix/CIDR/dst), capture off |
 | `test_pairing.py` | QR payload, private-only addresses, `/pair` page, web hosting, CLI flags |
-| `test_live_server.py` | a real uvicorn server + real WebSocket stream; readable start-up errors |
+| `test_live_server.py` | a real uvicorn server + real WebSocket stream (also `ids_capabilities`, the `ids` object and `get_alerts`); readable start-up errors |
+| `test_switcher.py` | real/fake switch, late packets ignored, "This computer" only in real mode |
+| `test_ids_rules.py` | each header rule fires on a made-up attack and is quiet on normal traffic; cooldown, time window, memory cap, ARP |
+| `test_ids_signatures.py` | every signature with `re` and yara-x, normal traffic matches nothing, no YARA installed, no matched bytes in alerts, rate limit and full queue, worker thread, user `.yar` files |
+| `test_ids_anomaly.py` | features, warm-up, 0..1 score, alarm only after 3 bad intervals (each engine), reset, relearn, z-score alone |
+| `test_ids_engine.py` | alert fields and `simulated`, packet links, payload never in JSON, filter does not hide attacks, every reset trigger, `--ids off`, start-up with every optional library blocked |
+| `test_ids_demo.py` | each `simulate_attack` kind gives its alert; refused in real mode |
 
 > **Final exercise.** Add `"QUIC"` as its own protocol for UDP 443. Which three files change, and
 > which test would you extend first?
+
+---
+
+## Part 10 — Intrusion detection (`ids/`, added 2026-12-12)
+
+The IDS watches the same packets as the charts and raises **alerts**. It has three small layers.
+Each layer works without any extra library; better engines are used when they are installed
+(`requirements-ids.txt`).
+
+```
+ capture thread                       IDS worker threads                 event loop (StreamHub.run)
+ ──────────────                       ──────────────────                 ──────────────────────────
+ SnapshotBuilder.add_packet(ev)
+   ├─ IdsEngine.observe(ev) ─► layer 1 RulesEngine.observe()  → alerts at once
+   └─ IdsEngine.scan_later(ev) ─► queue (200) ─► layer 2 SignatureScanner (1 thread) → alerts
+                                                                         every interval:
+                                                                         IdsEngine.interval(stats)
+                                                                           ├─ layer 3 AnomalyDetector.update()
+                                                                           │    (fit on its own thread)
+                                                                           └─ new alerts → snapshot["ids"]
+```
+
+### Layer 1: header rules (`rules_engine.py`)
+Only addresses, ports, TCP flags and ARP fields, so it also works on HTTPS. Each detector counts in a
+sliding time window (`CountWindow`, `DistinctWindow`):
+
+| Rule | Fires when (defaults in `RuleConfig`) | Severity |
+|---|---|---|
+| `port_scan` | one source tries 20 different ports on one host within 10 s (TCP SYN, or UDP to a port below 1024) | high |
+| `host_sweep` | one source contacts 15 different local hosts within 10 s (SYN, ICMP or ARP requests) | medium |
+| `syn_flood` | 200 TCP SYN without ACK to one destination within 5 s | high |
+| `icmp_flood` | 100 ICMP packets from one source within 5 s | medium |
+| `arp_spoof` | an IP that was at MAC A is now announced at MAC B | high |
+| `new_device` | a local IPv4 address sends for the first time (not in the first 60 s) | info |
+
+One alert per rule and source per 60 s (cooldown). Sources quiet for 2 minutes are forgotten, and each
+table has a size cap, so memory stays small. Server answers are not counted as a scan: their destination
+port is the client's random port.
+
+### Layer 2: payload signatures (`signature_scanner.py`)
+The payload (bytes after the TCP/UDP header, max 4096) is read only here. It never goes into a snapshot,
+the packet list or Firestore, and an alert only names the rule, never the matched text.
+
+* Engine chain: `yara-x` → `yara` (yara-python) → built-in `re`. The rules in `rules/default_signatures.json`
+  are turned into YARA rules when a YARA engine exists, so the same rules work everywhere.
+* Extra `.yar` files in `--rules-dir` load only with a YARA engine; a broken file is listed in `/health`.
+* The capture thread never waits: a full queue drops and counts; at most 200 scans per second; slow scans
+  are counted. A yara-x scanner may only be used by the thread that made it, so each thread makes its own.
+* The EICAR test file is kept only as split hex parts (Windows Defender deletes files containing it).
+
+### Layer 3: anomaly score (`anomaly.py`)
+11 features per interval, all per second or as shares (kbps, packets/s, five protocol shares, devices,
+connections, ports, average packet size).
+1. **Warm-up:** learn from the first 60 intervals with traffic (`--ids-warmup`).
+2. **Fit** on a worker thread: PyOD `IForest`, else scikit-learn `IsolationForest`, else median and MAD.
+3. **Score 0..1:** PyOD `predict_proba(method="linear")`; the other two use a percentile against the
+   training scores. An interval is unusual at 0.99 or more.
+4. **Alarm** only after 3 unusual intervals in a row; `top_reason` says which number is furthest from normal.
+5. **Reset** after `set_source`, `set_filter`, `clear_filter`, a real change of `set_interval` or
+   `set_capture`, and `reset_ids_baseline`. **Relearn** every 10 minutes from the last 300 normal intervals.
+
+### `IdsEngine` (`ids/__init__.py`) and the server
+* One ring buffer of the last 100 alerts; each alert has `id, ts, layer, severity, rule, description, src,
+  dst, sport, dport, proto, simulated`. `simulated` is true while the fake source runs.
+* `hello`, `source` and `/health` carry `ids_capabilities` (engine and status of each layer; `procnet` makes
+  layers 1 and 2 "limited"). Every snapshot carries `ids`; packets carry `alert_ids`.
+* `simulate_attack` (fake traffic only) sends made-up attack packets through the same pipeline.
+* Flags: `--ids on|off`, `--ids-model`, `--rules-dir`, `--ids-warmup`. Demo and honest limits: `docs/ids_demo.md`.
+
+On this laptop (2026-12-12): yara-x, scikit-learn 1.10 and PyOD 3.6.9 installed; yara-python has no
+Python 3.14 wheel. Measured: yara-x 0.007 ms and `re` 0.59 ms per 4 KB payload; PyOD and scikit-learn about
+5 ms per interval score, z-score 0.01 ms.
+
+> **Exercise 10.1** Why does the IDS look at a packet *before* the capture filter, while the anomaly score
+> uses the filtered numbers? (Hint: what could an attacker hide with a filter, and what does the score compare?)
+>
+> **Exercise 10.2** `set_interval` resets the anomaly baseline only when the value really changes. Find the
+> app code that sends `set_interval` on every connect, and explain what would go wrong otherwise.
+

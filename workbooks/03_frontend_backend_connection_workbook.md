@@ -91,6 +91,15 @@ connect ws://…/ws?token=JWT  ─────────────►     ve
                              ◄─────────────     {"type":"capture_state","enabled":true,"filter":{…}} → ALL
 {"action":"set_capture","enabled":false} ──►
                              ◄─────────────     {"type":"capture_state","enabled":false,…}  → ALL
+{"action":"set_source","source":"simulate"} ─►
+                             ◄─────────────     {"type":"source","source":"simulate","mode":"simulate","error":null} → ALL
+{"action":"get_alerts"}      ─────────────►     (the app sends it right after hello)
+                             ◄─────────────     {"type":"alerts","alerts":[…]}               → only the asker
+{"action":"simulate_attack","kind":"portscan"} ─►   (fake traffic only)
+                             ◄─────────────     {"type":"attack_sent","kind":"portscan","packets":30,"simulated":true}
+                             ◄─────────────     next snapshots: "ids":{"new_alerts":[{"rule":"port_scan",…,"simulated":true}]}
+{"action":"reset_ids_baseline"} ──────────►
+                             ◄─────────────     {"type":"ids_baseline_reset"}                → ALL
 {"action":"ping"}            ─────────────►
                              ◄─────────────     {"type":"pong"}
 {"action":"set_interval","interval_sec":99} ─►
@@ -105,7 +114,31 @@ All of these were exercised against the live backend on 2026-12-06 and behaved e
 | `setCaptureEnabled` | `set_capture` | `set_capture` → `builder.set_enabled` | `capture_state` (broadcast) |
 | `setCaptureFilter` | `set_filter` | `CaptureFilter.from_message` | `capture_state` (broadcast) |
 | `setCaptureFilter()` with empty fields | `set_filter` (all empty) | same | `capture_state` |
+| `setSource` (Home toggle "Real traffic / Fake (test)") | `set_source` | `StreamHub.set_source` → `SourceSwitcher.switch` | `source` (broadcast; on failure only to the asker, with `error`) |
+| `requestAlerts` (after every hello) | `get_alerts` | `IdsEngine.all_alerts` | `alerts` (only the asker) |
+| `resetIdsBaseline` (Settings "Re-learn normal traffic") | `reset_ids_baseline` | `IdsEngine.reset_baseline` | `ids_baseline_reset` (broadcast) |
+| `simulateAttack` (Settings test attacks, fake traffic only) | `simulate_attack` | `StreamHub.simulate_attack` → `Simulator.attack_events` | `attack_sent`, or `error` in real mode |
 | — | `ping` | — | `pong` |
+
+**The real / fake toggle (added 2026-12-11).** `TrafficSourceToggle` on Home calls
+`TrafficController.switchSource`, which sends `set_source`. The backend stops the old source, clears
+its numbers and starts the new one. Every app gets a `source` message; `TrafficController._onSourceMode`
+clears the charts when the mode really changed, and `AppShell` shows the "Fake traffic" notice on every
+page while the mode is `simulate`. If real capture cannot start (no Npcap or no rights), the toggle shows
+the reason in red and fake traffic keeps running.
+
+**Intrusion detection across the link (added 2026-12-12).** The backend adds fields, the app reads them
+if they are there:
+
+| Backend sends | App reads it in | Shown in |
+|---|---|---|
+| `hello.ids_capabilities` (engine and status per layer) | `ConnectionService.idsCapabilities` (`IdsCapabilities.fromJson`) | Home IDS card, empty Alerts page |
+| `snapshot.ids` (status, warm-up, score, `new_alerts`, counts) | `Snapshot.ids` → `TrafficController.ids` and `addAlerts` | Home IDS card, Alerts page, topology red ring |
+| `snapshot.packets[].alert_ids` | `PacketRow.alertIds` | (kept for a later "show the packet" link) |
+| `alerts` (answer to `get_alerts`) | `TrafficController.replaceAlerts` | Alerts page after (re)connecting |
+
+An older backend sends none of these: `Snapshot.ids` and `idsCapabilities` stay `null` and the app says
+"This backend has no intrusion detection". Alerts with `simulated: true` always get the grey **Simulated** tag.
 
 ---
 
@@ -135,7 +168,8 @@ WebSocket text
               └─► TrafficController._onSnapshot                         (services/traffic_controller.dart)
                     history.add(snapshot)     → TrafficHistory: last 60 snapshots, endpoint table,
                                                  packet feed (50/100/250 rows), matrix, topology
-                    recorder.add(snapshot)    → SessionRecorder: totals for "Save session"
+                    recorder.add(snapshot)    → SessionRecorder: totals for "Save session" (also the alert counts)
+                    ids = snapshot.ids; addAlerts(ids.newAlerts)   → Alerts page, IDS card, red ring
                     notifyListeners()
                           └─► every ListenableBuilder(listenable: AppServices.traffic) rebuilds:
                               footer status line, Home stats, the chart / table / map on screen
@@ -169,11 +203,14 @@ The time-range part of the filter is always display-only.
 |---|---|---|---|
 | Profile | `users/{uid}` | `UserRepository.getOrCreateProfile` (first login) | create own only, `role` must be `user`; only `displayName` editable; no delete |
 | All users | `users` (list) | `watchAllUsers` (Registered users screen) | only the **Owner** (`role == 'owner'`, set by hand in the console) |
-| Sessions | `users/{uid}/sessions/{id}` | `SessionRepository.add / watchAll / watchOne / update / delete` | only the owner of `uid`; strict schema (`validSession`), name ≤ 60, note ≤ 500, ≤ 5 top talkers, optional GPS; afterwards only `name`, `note`, `updatedAt` may change |
+| Sessions | `users/{uid}/sessions/{id}` | `SessionRepository.add / watchAll / watchOne / update / delete` | only the owner of `uid`; strict schema (`validSession`), name ≤ 60, note ≤ 500, ≤ 5 top talkers, optional GPS, optional `alertCount` + `highAlertCount` (both or neither, whole numbers 0 to 1,000,000, high ≤ all; `validAlertCounts`); afterwards only `name`, `note`, `updatedAt` may change |
 | everything else | — | — | denied |
 
 Sessions store **summaries only** (totals, averages, peak, protocols, top 5 talkers, optional
-location) — never packet contents. The rules are tested by **19 emulator tests, all passing**.
+location, and since 2026-12-12 the number of IDS alerts and high alerts) — never packet contents and
+never the alerts themselves. The rules are tested by **21 emulator tests, all passing** (2026-12-12).
+The new rules must be deployed (`firebase deploy --only firestore:rules`) before the new app saves
+sessions with alert counts to the real project.
 
 ---
 
@@ -184,9 +221,14 @@ location) — never packet contents. The rules are tested by **19 emulator tests
 | Red "Disconnected", error *No answer after 6 seconds* | backend running? firewall port 8765? same Wi-Fi / hotspot? |
 | *The server refused your login token (401)* | backend `--auth` mode / `--project-id` matches `netguard-a991d` |
 | Connected but all zeros | capture OFF, or a capture filter that matches nothing, or no admin/Npcap (`capture_error` in `/health`) |
-| Amber "SIMULATION mode" on Home | backend started with `--source simulate` |
+| Amber "Simulation mode" notice on every page | backend started with `--source simulate` (fake data); restart it without that option |
+| Own laptop missing on the topology | backend is in simulation mode; in real mode the laptop shows as "This computer" |
 | Only totals, no packets | backend fell back to `procnet` (no root) |
 | Sessions page empty with error | Firestore rules / not signed in |
+| Home says "This backend has no intrusion detection" | the backend is older than 2026-12-12, or not restarted after the update |
+| IDS layers show "limited" | the backend runs with `procnet` (no packet capture): no flags, ICMP, ARP or payloads |
+| No test attack buttons in Settings | real traffic is on; they only show with fake traffic (`simulate_attack` is refused in real mode) |
+| "Save session" fails after the IDS update | the new Firestore rules are not deployed yet |
 
 > **Final exercise.** Trace "the user changes the interval to 2 s in Settings" through every file:
 > `settings_screen.dart` → `AppServices.updateSettings` → `TrafficController._onSettingsChanged`
