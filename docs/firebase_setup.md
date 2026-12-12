@@ -3,7 +3,7 @@
 The project `netguard-a991d` (Spark, free plan) is already set up: Email/Password sign-in, Firestore in
 `asia-south1`, and an account with `role: owner`. The current `firestore.rules` were deployed on
 2026-12-06; before that the live rules were older and refused "Save session" with `permission-denied`.
-**Version 2.1 (12 December 2026, IDS) changed the rules again: they must be deployed once more** (see below).
+Version 2.1 (IDS) changed the rules again; **they were deployed on 2026-12-12** (see below).
 Deploy again after every change to the rules file (step 1 below). This page lists what each part is for,
 what changed in version 2, and how to check that everything still works.
 
@@ -31,7 +31,7 @@ from 0 to 1,000,000, with `highAlertCount` not more than `alertCount`, and they 
        firebase deploy --only firestore:rules --project netguard-a991d
 
    Or open Firestore > Rules in the console, paste `firestore.rules`, press Publish.
-   Until this is done, the new app gets `permission-denied` when it saves a session while the IDS runs.
+   Done on 2026-12-12. Without it, the new app gets `permission-denied` when it saves a session while the IDS runs.
 2. Nothing else changes: Authentication, `firebase_options.dart`, `google-services.json`, the indexes,
    existing accounts, the Owner role and old sessions (they simply have no alert counts) stay as they are.
 3. Check: save a session after a few alerts (fake mode, Settings > Port scan). Firestore > users > your uid >

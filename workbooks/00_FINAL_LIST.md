@@ -122,7 +122,7 @@ cd ..\app ; flutter run
 5. ~~Not under git~~ **pushed 2026-12-06** to the public repository <https://github.com/ShoaibGit044/netguard-mobile> (branch `main`). `firebase_options.dart` and `google-services.json` are git-ignored and were **not** uploaded; after cloning, run `flutterfire configure` (see `docs/firebase_setup.md`).
 
 6. **IDS (2026-12-12), still open:**
-   - deploy the new Firestore rules (`firebase deploy --only firestore:rules --project netguard-a991d`); until then saving a session with alert counts is refused on the live project;
+   - ~~deploy the new Firestore rules~~ **done 2026-12-12** (`firebase deploy --only firestore:rules --project netguard-a991d`: compiled and released);
    - an IDS run on real capture: on 2026-12-12 Npcap hung while listing the network cards (`pcap_findalldevs`), so real capture did not start; a Windows restart usually fixes this;
    - the real attacks from a second device in `docs/ids_demo.md` part B (nmap, ping flood, SQL injection with curl) and manual tests M25 to M32;
    - looking at the new screens (Alerts page, IDS card, red ring) after signing in;

@@ -61,7 +61,7 @@ Mark each row Pass/Fail with the date and device.
 | M29 | 2 | Real traffic, `python -m http.server 8000` on the laptop, `curl` with `' OR 1=1` from the second device | "SQL injection" alert (signature layer) |
 | M30 | 2 | Real traffic, Settings > Re-learn normal traffic | IDS card goes back to learning |
 | M31 | any | Real traffic, look at Settings | no test attack buttons, only the note about docs/ids_demo.md |
-| M32 | any | Save a session after some alerts | session shows "n alerts"; Firestore document has `alertCount` and `highAlertCount` (needs the new rules deployed) |
+| M32 | any | Save a session after some alerts | session shows "n alerts"; Firestore document has `alertCount` and `highAlertCount` (needs the 2026-12-12 rules, which are deployed) |
 
 ## Performance targets
 

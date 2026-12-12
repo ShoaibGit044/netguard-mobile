@@ -209,7 +209,7 @@ The time-range part of the filter is always display-only.
 Sessions store **summaries only** (totals, averages, peak, protocols, top 5 talkers, optional
 location, and since 2026-12-12 the number of IDS alerts and high alerts) — never packet contents and
 never the alerts themselves. The rules are tested by **21 emulator tests, all passing** (2026-12-12).
-The new rules must be deployed (`firebase deploy --only firestore:rules`) before the new app saves
+The new rules were deployed on 2026-12-12 (`firebase deploy --only firestore:rules`); they are needed before the new app saves
 sessions with alert counts to the real project.
 
 ---
@@ -228,7 +228,7 @@ sessions with alert counts to the real project.
 | Home says "This backend has no intrusion detection" | the backend is older than 2026-12-12, or not restarted after the update |
 | IDS layers show "limited" | the backend runs with `procnet` (no packet capture): no flags, ICMP, ARP or payloads |
 | No test attack buttons in Settings | real traffic is on; they only show with fake traffic (`simulate_attack` is refused in real mode) |
-| "Save session" fails after the IDS update | the new Firestore rules are not deployed yet |
+| "Save session" fails after the IDS update | the live Firestore rules are older than `firestore.rules` (deploy again) |
 
 > **Final exercise.** Trace "the user changes the interval to 2 s in Settings" through every file:
 > `settings_screen.dart` → `AppServices.updateSettings` → `TrafficController._onSettingsChanged`
