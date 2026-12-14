@@ -1,5 +1,33 @@
 # Changelog
 
+## 2.3.0 (14 December 2026)
+
+App version `2.3.0+4`. Details: `docs/backend_discovery.md`.
+
+**The app finds the backend by itself**
+- The backend asks for the NetGuard email and password at start (Firebase REST login, no service-account
+  key) and saves where it can be reached in `users/{uid}/backends/{id}`: local addresses with their subnet
+  size, the tunnel address, and `lastSeen` (Firebase time) every 30 s. A normal stop deletes the record;
+  `expireAt` lets the app clean up after a crash: it deletes the user's records whose `expireAt` has passed
+  (a Firestore TTL policy would need the paid Blaze plan).
+- The Cloudflare quick tunnel starts with the backend (`--no-tunnel` / `-NoTunnel` to skip it, never with
+  `--auth none`). Its address is saved only after cloudflared has registered it, so DNS finds it.
+- App: the pairing screen has a new first tab, **Suggested**. It lists the running backends of this account
+  for the chosen setup (local addresses only on the same network, then the tunnel), checks each with
+  `/health`, and connects by itself when exactly one answers. Choosing "Laptop browser" also opens it.
+- Two switches, **Local network** and **Tunnel**, in the backend's terminal (`local on|off`,
+  `tunnel on|off`, `status`, `help`) and in the app (Settings > Backend access). Off stops it for real:
+  network clients get 403, cloudflared is stopped, and the Firebase record changes at once.
+- A logged-in backend accepts only its own account.
+- New flags `--account ask|none` and `--no-tunnel`; new WebSocket action `set_access` / `get_access`,
+  new message `access`, and `access` in hello and `/health`. Protocol version stays 1.
+- The backend runs uvicorn with `proxy_headers=False` (cloudflared's `X-Forwarded-For` made tunnel visitors
+  look like network devices).
+- Firestore rules for `backends` (owner only, Firebase time in `lastSeen`, only `trycloudflare.com`
+  addresses, no addresses for a switched-off part). **Deployed on 2026-12-14.**
+- Termux (setup 1) starts with `--account none --no-tunnel`: the app on the phone always uses 127.0.0.1.
+- Tests: backend 171 (+2 that run in the Firebase emulators), Flutter 78, Firestore rules 26.
+
 ## 2.2.0 (12 December 2026)
 
 App version `2.2.0+3` (`app/pubspec.yaml`); the APK and the web app show 2.2.0.

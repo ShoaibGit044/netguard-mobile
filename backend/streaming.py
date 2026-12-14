@@ -11,9 +11,10 @@ from snapshot import SnapshotBuilder
 
 class StreamHub:
     def __init__(self, builder: SnapshotBuilder, source_name: Callable[[], str],
-                 interval_sec: float = 1.0, switcher=None, ids=None):
+                 interval_sec: float = 1.0, switcher=None, ids=None, presence=None):
         self.builder = builder
         self.ids = ids                             # IdsEngine (ids/__init__.py), or None in old tests
+        self.presence = presence                   # Presence (presence.py): Local network / Tunnel switches
         self.source_name = source_name
         self.switcher = switcher                   # None: the source cannot be switched
         self.clients: Set = set()
@@ -36,7 +37,34 @@ class StreamHub:
         return {"type": "hello", "version": PROTOCOL_VERSION, "source": self.source_name(),
                 "can_switch_source": self.switcher is not None,
                 "interval_sec": self.interval_sec, "capture": self.builder.state(),
-                **self.ids_capabilities()}
+                **self.ids_capabilities(), **self.access_part()}
+
+    def access_part(self) -> dict:
+        return {"access": self.presence.state()} if self.presence is not None else {}
+
+    async def set_access(self, message: dict) -> None:
+        """The app's Local network / Tunnel switches. Every app hears the result through
+        access_changed (the presence calls it after each change)."""
+        if self.presence is None:
+            raise ValueError("this backend has no access switches")
+        for key, setter in (("local", self.presence.set_local), ("tunnel", self.presence.set_tunnel)):
+            if key in message:
+                if not isinstance(message[key], bool):
+                    raise ValueError(f"{key} must be true or false")
+                await asyncio.to_thread(setter, message[key])   # starting cloudflared / Firebase writes block
+
+    async def access_changed(self, state: dict) -> None:
+        await self.broadcast({"type": "access", **state})
+        if not state.get("local_enabled"):
+            from presence import is_loopback
+            for websocket in list(self.clients):  # local network off: drop the apps that use it
+                client = getattr(websocket, "client", None)
+                if client is not None and not is_loopback(client.host):
+                    self.clients.discard(websocket)
+                    try:
+                        await websocket.close(code=1008)
+                    except Exception:
+                        pass
 
     def ids_capabilities(self) -> dict:
         return {"ids_capabilities": self.ids.capabilities()} if self.ids is not None else {}
@@ -133,6 +161,12 @@ class StreamHub:
                 await websocket.send_json({"type": "alerts", "alerts": alerts})
             elif action == "simulate_attack":
                 await self.simulate_attack(websocket, message.get("kind"))
+            elif action == "set_access":
+                await self.set_access(message)
+            elif action == "get_access":
+                if self.presence is None:
+                    raise ValueError("this backend has no access switches")
+                await websocket.send_json({"type": "access", **self.presence.state()})
             elif action == "ping":
                 await websocket.send_json({"type": "pong"})
             else:

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../models/app_settings.dart';
+import '../models/backend_record.dart';
 import '../theme.dart';
 import '../models/pairing.dart';
 import '../services/app_services.dart';
@@ -97,8 +98,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> resetAll() async {
-    if (!await confirm('Reset settings?', 'Interval, charts, table size, theme and addresses go back to '
-        'their defaults. Your chosen setup stays.', 'Reset')) {
+    if (!await confirm(
+        'Reset settings?',
+        'Interval, charts, table size, theme and addresses go back to '
+            'their defaults. Your chosen setup stays.',
+        'Reset')) {
       return;
     }
     await AppServices.resetSettings();
@@ -109,8 +113,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> forgetDeviceTypes() async {
-    if (!await confirm('Forget device types?', 'All types you set by hand go back to the backend\'s guess.',
-        'Forget')) {
+    if (!await confirm(
+        'Forget device types?', 'All types you set by hand go back to the backend\'s guess.', 'Forget')) {
       return;
     }
     await AppServices.deviceTypeStore.clearAll();
@@ -153,11 +157,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             : const Icon(Icons.network_check),
                         label: const Text('Test connection'),
                       ),
-                      if (s.setup == RunSetup.laptopWifi)
+                      if (s.setup != RunSetup.rootedPhone)
                         OutlinedButton.icon(
                           onPressed: () => context.go('/pair'),
-                          icon: const Icon(Icons.qr_code_scanner),
-                          label: const Text('Pair again'),
+                          icon: const Icon(Icons.travel_explore),
+                          label: const Text('Find backends'),
                         ),
                       OutlinedButton.icon(
                         onPressed: () => context.go('/setup'),
@@ -185,8 +189,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       child: ExpansionTile(
                         tilePadding: EdgeInsets.zero,
                         title: Text('Backend address on this device', style: text.bodyMedium),
-                        subtitle: Text('Only change this if you started the backend on another port',
-                            style: text.bodySmall),
+                        subtitle:
+                            Text('Only change this if you started the backend on another port', style: text.bodySmall),
                         children: [
                           Form(
                             key: addressForm,
@@ -265,8 +269,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       child: OutlinedButton.icon(
                         onPressed: () {
                           AppServices.traffic.clearCharts();
-                          ScaffoldMessenger.of(context)
-                              .showSnackBar(const SnackBar(content: Text('Charts cleared.')));
+                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Charts cleared.')));
                         },
                         icon: const Icon(Icons.cleaning_services_outlined),
                         label: const Text('Clear charts and tables'),
@@ -276,9 +279,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               const SizedBox(height: 12),
 
+              // ---- the backend's Local network / Tunnel switches (version 2.3) ----
+              _BackendAccessSettings(
+                  onNotSent: () => ScaffoldMessenger.of(context)
+                      .showSnackBar(const SnackBar(content: Text('Not connected to the backend.')))),
+              const SizedBox(height: 12),
+
               // ---- intrusion detection ----
-              _IdsSettings(onNotSent: () => ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Not connected to the backend.')))),
+              _IdsSettings(
+                  onNotSent: () => ScaffoldMessenger.of(context)
+                      .showSnackBar(const SnackBar(content: Text('Not connected to the backend.')))),
               const SizedBox(height: 12),
 
               // ---- look ----
@@ -290,7 +300,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   const SizedBox(height: 6),
                   SegmentedButton<ThemeChoice>(
                     segments: const [
-                      ButtonSegment(value: ThemeChoice.system, label: Text('System'), icon: Icon(Icons.brightness_auto)),
+                      ButtonSegment(
+                          value: ThemeChoice.system, label: Text('System'), icon: Icon(Icons.brightness_auto)),
                       ButtonSegment(value: ThemeChoice.light, label: Text('Light'), icon: Icon(Icons.light_mode)),
                       ButtonSegment(value: ThemeChoice.dark, label: Text('Dark'), icon: Icon(Icons.dark_mode)),
                     ],
@@ -303,7 +314,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   SegmentedButton<ChartType>(
                     segments: const [
                       ButtonSegment(value: ChartType.pie, label: Text('Pie'), icon: Icon(Icons.pie_chart_outline)),
-                      ButtonSegment(value: ChartType.stackedBar, label: Text('Stacked bars'), icon: Icon(Icons.bar_chart)),
+                      ButtonSegment(
+                          value: ChartType.stackedBar, label: Text('Stacked bars'), icon: Icon(Icons.bar_chart)),
                     ],
                     selected: {s.chartType},
                     onSelectionChanged: (value) => update(s.copyWith(chartType: value.first)),
@@ -350,6 +362,98 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
 // Settings -> Intrusion detection: learn normal traffic again, and (fake traffic only)
 // send a test attack to see what an alert looks like.
+// Two switches for the connected backend, the same as typing "local on|off" or
+// "tunnel on|off" in its terminal. Turning off the way this app is connected asks first,
+// because the app loses its connection.
+class _BackendAccessSettings extends StatelessWidget {
+  final VoidCallback onNotSent;
+
+  const _BackendAccessSettings({required this.onNotSent});
+
+  Future<void> change(BuildContext context, {bool? local, bool? tunnel}) async {
+    AppSettings s = AppServices.settings.value;
+    bool viaTunnel = s.setup == RunSetup.laptopWifi && s.useSecureTunnel;
+    bool viaLocal = s.setup == RunSetup.laptopWifi && !s.useSecureTunnel;
+    bool cutsMe = (local == false && viaLocal) || (tunnel == false && viaTunnel);
+    if (cutsMe) {
+      bool? sure = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Disconnect this app?'),
+          content: Text('This app is connected through the ${viaTunnel ? 'tunnel' : 'local network'}. '
+              'Turning it off ends this connection. You can turn it on again in the backend\'s '
+              'terminal, or connect another way.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Turn off')),
+          ],
+        ),
+      );
+      if (sure != true) return;
+    }
+    if (!AppServices.connection.setAccess(local: local, tunnel: tunnel)) onNotSent();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    TextTheme text = Theme.of(context).textTheme;
+    // rebuilt when the connection changes (traffic) and when the switches change (access)
+    return ListenableBuilder(
+      listenable: AppServices.traffic,
+      builder: (context, _) => StreamBuilder<BackendAccess?>(
+        stream: AppServices.connection.accessStates,
+        initialData: AppServices.connection.access,
+        builder: (context, snapshot) {
+          BackendAccess? a = snapshot.data;
+          bool connected = AppServices.traffic.status == ConnectionStatus.connected;
+          String lan = a == null ? '' : a.lanHosts.map((h) => h.ip).join(', ');
+          return SectionCard(
+            icon: Icons.router_outlined,
+            title: 'Backend access',
+            children: [
+              if (!connected || a == null)
+                Text(
+                    !connected
+                        ? 'Connect to the backend to change these.'
+                        : 'This backend is older than version 2.3 and has no access switches.',
+                    style: text.bodySmall)
+              else ...[
+                Text(
+                    a.owner.isEmpty
+                        ? 'The backend is not logged in, so the app cannot find it by itself.'
+                        : (a.registered
+                            ? 'Logged in as ${a.owner}. Your devices find it under Suggested.'
+                            : 'Logged in as ${a.owner}, but not saved in Firebase: ${a.cloudError ?? 'unknown error'}'),
+                    style: text.bodySmall),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Local network'),
+                  subtitle: Text(!a.localAvailable
+                      ? 'Not available: this backend listens on 127.0.0.1 only'
+                      : (a.localEnabled ? 'On: $lan' : 'Off: devices on the network are refused')),
+                  value: a.localEnabled,
+                  onChanged: a.localAvailable ? (value) => change(context, local: value) : null,
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Tunnel'),
+                  subtitle: Text(!a.tunnelAvailable
+                      ? 'Not available: ${a.tunnelError ?? 'needs the login check'}'
+                      : (a.tunnelEnabled
+                          ? 'On: ${a.tunnelUrl ?? 'starting, the address follows'}'
+                          : 'Off${a.tunnelError == null ? '' : ' (${a.tunnelError})'}')),
+                  value: a.tunnelEnabled,
+                  onChanged: a.tunnelAvailable ? (value) => change(context, tunnel: value) : null,
+                ),
+              ],
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
 class _IdsSettings extends StatelessWidget {
   final VoidCallback onNotSent;
 
@@ -385,7 +489,8 @@ class _IdsSettings extends StatelessWidget {
                           : 'Intrusion detection is off on the backend (--ids off).'),
                   style: text.bodySmall)
             else ...[
-              Text('The anomaly score learns what normal traffic looks like. Learn again after a big '
+              Text(
+                  'The anomaly score learns what normal traffic looks like. Learn again after a big '
                   'change, for example a new network or a new device that is always busy.',
                   style: text.bodySmall),
               const SizedBox(height: 8),
@@ -400,8 +505,7 @@ class _IdsSettings extends StatelessWidget {
                 const SizedBox(height: 16),
                 Text('Test attacks (fake traffic only)', style: text.bodyMedium),
                 const SizedBox(height: 4),
-                Text('Sends a made-up attack through the IDS. Its alert is tagged Simulated.',
-                    style: text.bodySmall),
+                Text('Sends a made-up attack through the IDS. Its alert is tagged Simulated.', style: text.bodySmall),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
@@ -419,8 +523,10 @@ class _IdsSettings extends StatelessWidget {
               ] else
                 Padding(
                   padding: const EdgeInsets.only(top: 10),
-                  child: Text('Test attacks are only offered with fake traffic. '
-                      'For real alerts, see docs/ids_demo.md.', style: text.bodySmall),
+                  child: Text(
+                      'Test attacks are only offered with fake traffic. '
+                      'For real alerts, see docs/ids_demo.md.',
+                      style: text.bodySmall),
                 ),
             ],
           ],

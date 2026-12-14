@@ -57,12 +57,19 @@ Use NetGuard only on networks you own or have permission to monitor.
 
        .\scripts\start_laptop_wifi.ps1 -Venv .venv
 
+   - **Version 2.3:** it asks for your NetGuard email and password (the same as in the app). Then the
+     backend saves where it can be reached in your account and starts the Cloudflare tunnel
+     (`-NoTunnel` to skip it). Type `help` in this window for `status`, `local on|off`, `tunnel on|off`.
+
    - It checks Administrator rights and Npcap, adds the firewall rule for port 8765 once,
      and starts the backend with real capture and the Firebase login check.
    - Add `-Simulate` to start with fake traffic, or `-NoAuth` to skip the login check while testing.
    - Real or fake traffic can also be switched later in the app: Home > **Traffic source**.
-2. On the laptop open **http://localhost:8765/pair**. It shows a QR code with the laptop's address.
-3. On the phone (same Wi-Fi, or the laptop's hotspot): log in, choose **Laptop over Wi-Fi**, then **Scan QR**.
+2. On the phone: log in with the same account and choose **Laptop over Wi-Fi**. The tab **Suggested** shows
+   the laptop: its local address when the phone is on the same network, and the tunnel from anywhere. When
+   only one backend answers, the app connects by itself (`docs/backend_discovery.md`).
+3. Fallback without Firebase: on the laptop open **http://localhost:8765/pair** (QR code), then on the phone
+   **Scan QR**.
    The app checks the address with `/health` and connects. No `ipconfig`, no typing.
    No camera? Use the **Enter address** tab and type the address the backend printed.
 4. If the laptop's address changes (another network), open Settings -> **Pair again**.
@@ -78,9 +85,11 @@ Use NetGuard only on networks you own or have permission to monitor.
 
        .\scripts\start_laptop_browser.ps1 -Venv .venv
 
-   The backend listens only on `127.0.0.1` (nothing else can connect), serves the app, and opens
-   **http://localhost:8765** in Chrome. Use `localhost`, not `127.0.0.1`: Firebase login allows `localhost`.
-3. Log in and choose **Laptop browser**.
+   It asks for your NetGuard email and password first, then starts the tunnel (`-NoTunnel` to skip it).
+   The backend listens only on `127.0.0.1` (nothing on the network can connect; the tunnel still can),
+   serves the app, and opens **http://localhost:8765** in Chrome once it is up. Use `localhost`, not
+   `127.0.0.1`: Firebase login allows `localhost`.
+3. Log in and choose **Laptop browser**. The Suggested tab finds "This computer" and connects by itself.
 
 For development you can also run `flutter run -d chrome` while the backend runs; the app still connects
 to `127.0.0.1:8765`.
@@ -119,3 +128,11 @@ so without root the dashboard may stay empty; then use setup 2.
 | App: "refused your login token (401)" | backend started for another Firebase project | the scripts use `netguard-a991d`; check `--project-id` |
 | Only one device in the charts | normal Wi-Fi only shows the laptop | use the laptop hotspot (see top of this page) |
 | `/pair` warns "this device only" | backend started with `--host 127.0.0.1` | use the setup 2 script |
+| Backend: "Login failed: wrong email or password" | not the app's account | use the email and password you log in with in the app |
+| Backend: "Firebase refused the write (permission denied ...)" | the live rules are older than 2.3 (they were deployed on 2026-12-14) | `docs/firebase_setup.md`, version 2.3 |
+| Suggested: "No running backend found" | backend started with `--account none`, or another account | start it with the script and log in with the same account |
+| Suggested shows only the tunnel | the phone is on another network, or the network blocks devices from each other (university Wi-Fi) | use the tunnel, or the laptop's hotspot |
+| Tunnel suggested but "No answer" | this network's DNS does not find new `trycloudflare.com` names yet | wait a minute; or use mobile data, or Android Settings > Private DNS = `dns.google` |
+| Backend: "Tunnel: cloudflared stopped (exit code 1)" | Cloudflare refused a new quick tunnel (too many starts), or no internet | wait a few minutes, then type `tunnel on` |
+| App: "local network switched off (403)" | someone typed `local off` | `local on` in the backend window, or use the tunnel |
+| Scan QR: "The camera could not start" | camera permission was refused once | Android Settings > Apps > NetGuard > Permissions > Camera > Allow |

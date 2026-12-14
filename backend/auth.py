@@ -93,6 +93,23 @@ class GoogleAuthVerifier(Verifier):
         return claims
 
 
+class OwnerOnlyVerifier(Verifier):
+    """When the backend is logged in to an account, only that account may connect.
+    Other NetGuard users of the same Firebase project are refused, even with a valid login."""
+
+    def __init__(self, inner: Verifier, owner_uid: Callable[[], Optional[str]]):
+        self.inner = inner
+        self.name = inner.name
+        self.owner_uid = owner_uid
+
+    def verify(self, token: Optional[str]) -> Dict:
+        claims = self.inner.verify(token)
+        owner = self.owner_uid()
+        if owner and self.inner.name != "none" and claims.get("uid") != owner:
+            raise AuthError("this backend belongs to another account")
+        return claims
+
+
 def build_verifier(mode: str, service_account: Optional[str], project_id: Optional[str]) -> Verifier:
     if mode == "none":
         return NoAuthVerifier()

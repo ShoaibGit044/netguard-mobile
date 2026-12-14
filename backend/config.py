@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 PROTOCOL_VERSION = 1
+DEFAULT_PROJECT_ID = "netguard-a991d"   # the NetGuard Firebase project (not a secret)
 MIN_INTERVAL_SEC = 0.5
 MAX_INTERVAL_SEC = 10.0
 
@@ -25,3 +26,5 @@ class Config:
     ids_model: str = "auto"              # --ids-model auto|pyod|sklearn|zscore (anomaly layer)
     rules_dir: Optional[str] = None      # --rules-dir: extra .yar files (default backend/rules)
     ids_warmup: int = 60                 # --ids-warmup: intervals with traffic to learn from
+    account: str = "ask"                 # --account ask|none: log in so the app can find this backend
+    tunnel: bool = True                  # --no-tunnel: do not start the Cloudflare tunnel

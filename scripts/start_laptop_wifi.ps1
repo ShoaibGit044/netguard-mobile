@@ -2,7 +2,10 @@
 # Run in an Administrator PowerShell:
 #   .\scripts\start_laptop_wifi.ps1 -Venv .venv      (run in the project folder)
 # Options: -Simulate (fake traffic)   -NoAuth (skip the Firebase login check, testing only)   -Iface "<name>"
-param([string]$Venv = "", [switch]$Simulate, [switch]$NoAuth, [string]$Iface = "", [int]$Port = 8765)
+#          -NoTunnel (no Cloudflare tunnel)
+# At start it asks for your NetGuard email and password, so the app can find this laptop.
+# While it runs, type: status, local on|off, tunnel on|off, help.
+param([string]$Venv = "", [switch]$Simulate, [switch]$NoAuth, [switch]$NoTunnel, [string]$Iface = "", [int]$Port = 8765)
 . (Join-Path $PSScriptRoot "common.ps1")
 Use-Venv $Venv
 
@@ -21,7 +24,8 @@ $cliArgs = @("main.py", "--host", "0.0.0.0", "--port", "$Port")
 if ($Simulate) { $cliArgs += @("--source", "simulate") } else { $cliArgs += @("--source", "scapy") }
 if ($NoAuth)   { $cliArgs += @("--auth", "none") } else { $cliArgs += @("--auth", "google-auth", "--project-id", $ProjectId) }
 if ($Iface)    { $cliArgs += @("--iface", $Iface) }
+if ($NoTunnel) { $cliArgs += @("--no-tunnel") }
 
-Write-Host "Open http://localhost:$Port/pair on this laptop and scan the QR code with the app." -ForegroundColor Cyan
+Write-Host "The app finds this laptop by itself after you log in below. QR code fallback: http://localhost:$Port/pair" -ForegroundColor Cyan
 Set-Location $Backend
 python @cliArgs

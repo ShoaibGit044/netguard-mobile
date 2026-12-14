@@ -1,4 +1,4 @@
-# NetGuard Mobile 2.0 — Final List (run & test report, 2026-12-06, updated 2026-12-12)
+# NetGuard Mobile 2.0 — Final List (run & test report, 2026-12-06, updated 2026-12-14)
 
 Repository: <https://github.com/ShoaibGit044/netguard-mobile> (public)
 GitHub Actions CI on `main`: ✅ backend tests · ✅ Flutter analyze + tests + APK + web build · ✅ Firestore rules tests (CI pinned to Flutter 3.47.6: newer stable needs Android Gradle Plugin 9.1.1).
@@ -31,6 +31,13 @@ Termux (setup 1) was **not** tested, as the project instructions say.
 | 17 | IDS live `/health` | simulate mode, port 8779 | ✅ layers: rules built-in, signatures yara-x, anomaly pyod |
 | 18 | IDS speed (this laptop) | small timing script | yara-x 0.007 ms and `re` 0.59 ms per 4 KB payload; anomaly score pyod 5.1 ms, sklearn 5.6 ms, z-score 0.01 ms per interval; 300 normal intervals gave 1 to 4 single unusual ones and **no** alarm |
 | 19 | Workbook 4 diagrams | all 17 Mermaid blocks rendered with mermaid 11 in a browser | ✅ no errors (new: class diagram 5.5, sequence diagram 6.9) |
+| 20 | **2.3 (2026-12-14)** backend tests | `cd backend; ..\.venv\Scripts\python -m pytest -q -p no:cacheprovider` | ✅ **171 passed, 2 skipped** (25 new in `test_presence.py`; the 2 skipped need the emulators, row 21) |
+| 21 | 2.3 backend against the Firebase emulators | `firebase emulators:exec --only auth,firestore ... pytest test_presence_emulator.py` | ✅ **2 / 2 passed**: real login, record written under the real rules with Firebase time, another user refused, Local network off → 403 + addresses removed, tunnel-style request from 127.0.0.1 with `X-Forwarded-For` still allowed, record deleted on stop, wrong password refused |
+| 22 | 2.3 Firestore rules | `cd firebase/tests; npm test` | ✅ **26 / 26 passed** (5 new for `backends`) |
+| 23 | 2.3 app checks | `flutter analyze`; `flutter test` | ✅ **No issues found**; ✅ **78 / 78 passed** (15 new) |
+| 24 | 2.3 real Cloudflare tunnel | backend with the default tunnel, simulate mode | ✅ tunnel starts, address passed on only after "Registered tunnel connection" (≈20 s); requests through the tunnel reach the backend. ❌ first run: tunnel visitors got 403 because uvicorn trusted `X-Forwarded-For` → fixed with `proxy_headers=False` (row 21 checks it). Not finished: a final 401 check through the tunnel, because Cloudflare then refused new quick tunnels (cloudflared exit code 1) after about 6 starts in a few minutes |
+| 25 | 2.3 DNS on the university Wi-Fi | `Resolve-DnsName`, DNS over HTTPS | public DNS knows a new tunnel name ≈18 s after start; this Wi-Fi's DNS (192.168.1.1) still did not after 80 s → use mobile data or Android Private DNS (`docs/setups.md`) |
+| 26 | 2.3 diagrams | all 33 Mermaid blocks of workbooks 4 and 5 rendered with mermaid 11 | ✅ no errors (new: workbook 5 Part 7, workbook 4 sequence 6.10 and the `BACKENDS` table) |
 | 13 | Real / fake traffic toggle (2026-12-11) | backend `--auth none` (real), WebSocket `set_source` simulate → real | ✅ real shows `192.168.1.29 This computer (runs NetGuard)` + router + Google servers; fake shows made-up devices; back to real works; backend **87 / 87** tests, Flutter **46 / 46** tests, analyze clean |
 
 ### IDS: optional engines on this laptop (2026-12-12)
@@ -150,6 +157,30 @@ rebuilt, because its activate script holds the folder path.
 | Presentation v2.2 (21 slides + PDF) | beside the project, `NetGuard Mobile 2.0 - Presentation v2.2.pptx` | New calm style (white, dark blue, Cambria + Arial), four IDS slides, real or fake traffic, new test numbers; the 6 Dec deck is unchanged |
 
 The presentation has no screenshots of the current app yet: taking them needs a signed-in app.
+
+## G4. Version 2.3: the backend finds itself (2026-12-14)
+
+What was asked: when the setup changes, suggest every backend that fits; save each backend's local IP and
+tunnel under the logged-in user in Firebase, only while it runs; suggest the local IP only on the same
+network; always suggest a running tunnel; log in at every backend start; tunnel on by default; switch the
+local network and the tunnel on and off without logging out (terminal and app).
+
+| Done | Where |
+|---|---|
+| Backend login with email + password (Firebase REST, no key file) | `backend/cloud_account.py`, `main.log_in` |
+| Record `users/{uid}/backends/{id}`, heartbeat 30 s, delete on stop, the app deletes expired records after a crash | `backend/presence.py`, `firebase/firestore.indexes.json` |
+| Tunnel starts with the backend, `--no-tunnel` / `-NoTunnel` to skip | `backend/tunnel.py`, start scripts |
+| Switches in the terminal (`local on`, `local off`, `tunnel on`, `tunnel off`, `status`, `help`) and in Settings > Backend access | `presence.py`, `streaming.py`, `settings_screen.dart` |
+| Suggested tab: same-network check, `/health` on every address, auto-connect when one answers | `widgets/suggested_backends.dart`, `services/backend_directory.dart` |
+| Only the logged-in account may connect | `auth.OwnerOnlyVerifier` |
+| Rules for `backends` + 5 tests | `firebase/firestore.rules`, `firebase/tests/rules.test.mjs` |
+| Docs | `docs/backend_discovery.md` (new), README, CHANGELOG 2.3.0, setups, firebase_setup, testing (M33 to M38), api_contract, backend README, run_tunnel, workbooks 1 to 5 |
+
+Still open for 2.3:
+* ~~Deploy the rules~~ **done 2026-12-14** (`firebase deploy --only firestore:rules`). The TTL policy was refused
+  (needs the paid Blaze plan), so the app now deletes expired records itself.
+* Manual tests M33 to M38 with the phone (needs your login, which only you type).
+* The final "401 through the tunnel" check (Cloudflare refused new quick tunnels after my test runs).
 
 ## H. Review of the project description (2026-12-06)
 

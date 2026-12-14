@@ -1,5 +1,10 @@
 # Reaching a PC from another network (Cloudflare Tunnel or ngrok)
 
+**Version 2.3:** you do not need the steps below any more. The backend starts the Cloudflare quick tunnel
+by itself, saves its address in your account, and the app suggests it (`../docs/backend_discovery.md`).
+Install cloudflared once: `winget install --id Cloudflare.cloudflared`. The steps below still work for a
+manual tunnel, or for ngrok.
+
 Use this only when the phone and the PC are NOT on the same Wi-Fi. A tunnel makes the service
 reachable from the internet, so keep `--auth firebase-admin` (or `google-auth`) ON and stop the tunnel when done.
 

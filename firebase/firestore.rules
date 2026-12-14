@@ -60,6 +60,43 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time;
     }
 
+    // Running backends: users/{uid}/backends/{backendId} (version 2.3).
+    // The backend logs in as the user and writes where the app can reach it while it runs.
+    // lastSeen must be Firebase's own clock, so a stale record cannot pretend to be fresh.
+    // Records of stopped backends are deleted by the backend, or by the TTL policy on expireAt.
+    match /users/{uid}/backends/{backendId} {
+      allow read, delete: if isSelf(uid);
+      allow create, update: if isSelf(uid)
+        && backendId.matches('[A-Za-z0-9]{1,40}')
+        && validBackend(request.resource.data)
+        && request.resource.data.lastSeen == request.time;
+    }
+
+    function validBackend(d) {
+      return d.keys().hasOnly(['name', 'platform', 'port', 'version', 'auth', 'source',
+                               'localEnabled', 'lanHosts', 'tunnelEnabled', 'tunnelUrl',
+                               'startedAt', 'lastSeen', 'expireAt'])
+        && d.keys().hasAll(['name', 'platform', 'port', 'version', 'auth', 'source',
+                            'localEnabled', 'lanHosts', 'tunnelEnabled', 'tunnelUrl',
+                            'startedAt', 'lastSeen', 'expireAt'])
+        && d.name is string && d.name.size() > 0 && d.name.size() <= 64
+        && d.platform is string && d.platform.size() <= 20
+        && d.port is int && d.port >= 1 && d.port <= 65535
+        && d.version is int && d.version >= 1
+        && d.auth in ['google-auth', 'firebase-admin', 'none']
+        && d.source in ['real', 'simulate']
+        && d.localEnabled is bool
+        && d.lanHosts is list && d.lanHosts.size() <= 8
+        && (d.localEnabled || d.lanHosts.size() == 0)
+        && d.tunnelEnabled is bool
+        && (d.tunnelUrl == null
+            || (d.tunnelUrl is string && d.tunnelUrl.matches('https://[a-z0-9-]{1,80}[.]trycloudflare[.]com')))
+        && (d.tunnelEnabled || d.tunnelUrl == null)
+        && d.startedAt is timestamp
+        && d.expireAt is timestamp && d.expireAt > request.time
+        && d.expireAt <= request.time + duration.value(1, 'h');
+    }
+
     function validName(name) {
       return name is string && name.size() > 0 && name.size() <= 60;
     }

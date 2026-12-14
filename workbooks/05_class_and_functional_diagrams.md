@@ -16,6 +16,7 @@ This workbook draws each part of NetGuard twice:
 | 4. Storing data | 4.1 | 4.2 |
 | 5. Network traffic flow (wire to screen) | 5.1 | 5.2 |
 | 6. Intrusion detection (IDS) | 6.1 | 6.2 (each packet), 6.3 (each interval) |
+| 7. Finding the backend (2.3) | 7.1 | 7.2 |
 
 All names in the diagrams are the real names in the code (checked on 12 December 2026). Only the main
 fields and methods are shown, not every helper. The diagrams are written in **Mermaid**: GitHub draws
@@ -1076,6 +1077,160 @@ grey **Simulated** tag.
 
 ---
 
+## Part 7: Finding the backend (version 2.3, added 2026-12-14)
+
+The backend logs in as the user, saves where it can be reached in Firestore while it runs, and the app
+suggests it. It also has two switches, Local network and Tunnel. Details: `docs/backend_discovery.md`.
+
+### 7.1 Class diagram: finding the backend
+
+```mermaid
+classDiagram
+    direction LR
+    class CloudAccount {
+        +api_key
+        +project_id
+        +uid
+        +email
+        +sign_in(email, password) uid
+        +id_token() str
+        +set_doc(path, fields, server_time_fields)
+        +delete_doc(path)
+    }
+    class Presence {
+        +doc_id
+        +local_available
+        +local_enabled
+        +tunnel_available
+        +tunnel_enabled
+        +tunnel_url
+        +state() dict
+        +record() dict
+        +publish() bool
+        +set_local(enabled)
+        +set_tunnel(enabled)
+        +allows_client(host) bool
+        +command(line) str
+        +start()
+        +stop()
+    }
+    class Tunnel {
+        +port
+        +url
+        +error
+        +start()
+        +stop()
+    }
+    class LocalNetworkSwitch {
+        +presence
+        +__call__(scope, receive, send)
+    }
+    class OwnerOnlyVerifier {
+        +inner
+        +owner_uid()
+        +verify(token) dict
+    }
+    class StreamHub {
+        +presence
+        +set_access(message)
+        +access_changed(state)
+    }
+    class BackendDirectory {
+        +watch(uid) Stream~List~BackendRecord~~
+        +deleteExpired(uid, records, now)
+    }
+    class BackendRecord {
+        +id
+        +name
+        +port
+        +localEnabled
+        +lanHosts List~LanHost~
+        +tunnelEnabled
+        +tunnelUrl
+        +lastSeen
+        +expireAt
+        +isFresh(now) bool
+        +isExpired(now) bool
+    }
+    class LanHost {
+        +ip
+        +prefix
+    }
+    class BackendSuggestion {
+        +id
+        +name
+        +routes List~BackendRoute~
+        +notes
+        +best BackendRoute
+    }
+    class BackendRoute {
+        +kind RouteKind
+        +address
+        +settings AppSettings
+        +status RouteStatus
+    }
+    class BackendAccess {
+        +localEnabled
+        +lanHosts
+        +tunnelEnabled
+        +tunnelUrl
+        +registered
+    }
+    class ConnectionService {
+        +access BackendAccess
+        +accessStates Stream
+        +setAccess(local, tunnel) bool
+    }
+    Presence o-- CloudAccount : writes as the user
+    Presence *-- Tunnel : starts and stops
+    LocalNetworkSwitch --> Presence : asks allows_client
+    OwnerOnlyVerifier --> CloudAccount : owner uid
+    StreamHub --> Presence : switches and state
+    BackendDirectory --> BackendRecord : reads from Firestore
+    BackendRecord *-- LanHost
+    BackendSuggestion *-- BackendRoute
+    ConnectionService --> BackendAccess : from hello and access
+```
+
+### 7.2 Functional diagram: from backend start to a connected app
+
+```mermaid
+flowchart TD
+    S1(["start script"]) --> S2["ask email and password"]
+    S2 --> S3{"login OK?<br/>(3 tries)"}
+    S3 -- no --> S4(["stop: login failed"])
+    S3 -- yes --> S5["start the server<br/>local network on if not 127.0.0.1"]
+    S5 --> S6{"--no-tunnel or --auth none?"}
+    S6 -- no --> S7["start cloudflared,<br/>wait for 'Registered tunnel connection'"]
+    S6 -- yes --> S8
+    S7 --> S8["write users/uid/backends/id<br/>lastSeen = Firebase time"]
+    S8 --> S9["every 30 s: write again"]
+    S9 --> S9
+    SW(["local or tunnel on/off<br/>(terminal or app)"]) --> SW2["stop or start it for real,<br/>write the record, send access to every app"]
+    STOP(["Ctrl+C"]) --> STOP2["stop cloudflared, delete the record"]
+
+    A1(["app: setup chosen"]) --> A2["read users/uid/backends live,<br/>delete records past expireAt"]
+    A2 --> A3["drop records with lastSeen older than 90 s"]
+    A3 --> A4{"setup?"}
+    A4 -- "Laptop over Wi-Fi" --> A5{"local address on<br/>the same network?"}
+    A5 -- yes --> A6["try local address"]
+    A5 -- no --> A7["hide it, add a note"]
+    A4 -- "Laptop browser" --> A8["try 127.0.0.1"]
+    A6 --> A9["try the tunnel if it runs"]
+    A7 --> A9
+    A8 --> A9
+    A9 --> A10["GET /health on each, 3 s"]
+    A10 --> A11{"how many backends answered?"}
+    A11 -- "exactly one" --> A12(["connect by itself"])
+    A11 -- "more" --> A13(["show the list, user taps one"])
+    A11 -- "none" --> A14(["Scan QR or Enter address"])
+```
+
+> **Exercise 7.** In 7.2, the app checks the subnet *and* calls `/health`. Give a network where the subnet
+> check says yes but `/health` fails, and one device where the app cannot do the subnet check at all.
+
+---
+
 ## Summary: which diagram to show for which question
 
 | Question in a viva or demo | Show |
@@ -1087,3 +1242,4 @@ grey **Simulated** tag.
 | "What do you store, and where?" | table in Part 4, 4.1, 4.2 |
 | "How does a packet get to the chart?" | 5.2 (with 5.1 for the data shapes) |
 | "How does the IDS work?" | 6.1 for the parts, 6.2 and 6.3 for the steps |
+| "How does the phone find the laptop without an IP address?" | 7.2, with 7.1 for the parts |

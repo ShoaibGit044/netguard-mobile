@@ -54,6 +54,37 @@ def lan_ipv4_addresses() -> List[str]:
     return found
 
 
+def prefix_length(ip: str, routes=None) -> int:
+    """The subnet size of one of this computer's addresses, e.g. 16 for 255.255.0.0.
+
+    Read from scapy's copy of the routing table: the route that leads straight to the
+    address's own network (no gateway). Falls back to 24, the most common home size.
+    """
+    if routes is None:
+        try:
+            from scapy.all import conf  # noqa: WPS433 (slow to load, only needed here)
+            routes = conf.route.routes
+        except Exception:
+            routes = []
+    target = int(ipaddress.IPv4Address(ip))
+    best = None
+    for net, mask, gateway, _iface, address, _metric in routes:
+        if address != ip or gateway not in ("0.0.0.0", "") or mask in (0, 0xFFFFFFFF):
+            continue
+        if target & mask != net & mask:
+            continue
+        bits = bin(mask).count("1")
+        if bits < 32 and (best is None or bits > best):   # the most specific real network
+            best = bits
+    return best if best is not None else 24
+
+
+def lan_networks(hosts: List[str], routes=None) -> List[dict]:
+    """[{"ip": "10.120.11.90", "prefix": 16}, ...] for the backend's Firebase record,
+    so the app can see whether it is on the same network before it tries the address."""
+    return [{"ip": ip, "prefix": prefix_length(ip, routes)} for ip in hosts]
+
+
 def own_ip_addresses() -> List[str]:
     """Every IP address (IPv4 and IPv6) of this computer, so the topology map can
     mark the computer that runs the backend as "This computer"."""

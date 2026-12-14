@@ -101,6 +101,9 @@ this message, with `error` set and the old `source` / `mode` unchanged. The hell
     {"action":"reset_ids_baseline"}                // the anomaly layer learns "normal traffic" again
     {"action":"simulate_attack","kind":"portscan"} // fake attack for the IDS demo: portscan | synflood |
                                                    // signature | arpspoof (only while the source is simulate)
+    {"action":"set_access","local":false}         // 2.3: Local network switch (true/false)
+    {"action":"set_access","tunnel":true}          // 2.3: Tunnel switch; both keys may be sent together
+    {"action":"get_access"}                        // 2.3: answer: an access message
     {"action":"ping"}
 Filter fields (all optional, empty = any): `src` and `dst` are an exact IP, a prefix such as `192.168.1.`
 or `192.168.1.*`, or a network such as `192.168.1.0/24`; `proto` is one of the protocol names above.
@@ -178,6 +181,22 @@ See `docs/ids_demo.md` for the demo, also with real attacks from a second device
 The anomaly layer also starts learning again by itself after `set_source`, `set_filter`, `clear_filter`,
 and after `set_interval` or `set_capture` when the value really changes (the app sends its interval on
 every connect; that alone does not reset it).
+
+## Backend access (version 2.3)
+
+`hello` and `/health` carry an `access` object, and every app gets an `access` message after a change
+(from the app or from the backend's terminal). Older backends send none.
+
+    {"type":"access","backend_id":"3f2a...","name":"ZIA-LAPTOP","owner":"me@example.com",
+     "local_available":true,"local_enabled":true,"lan_hosts":[{"ip":"10.120.11.90","prefix":16}],
+     "tunnel_available":true,"tunnel_enabled":true,"tunnel_url":"https://random-words.trycloudflare.com",
+     "tunnel_error":null,"registered":true,"cloud_error":null}
+
+`local_available` is false when the backend listens on 127.0.0.1 only. `tunnel_available` is false with
+`--auth none`; with `--no-tunnel` it is available but starts off. With the local network
+off, every client that is not on the backend's computer gets HTTP 403 or a WebSocket close 1008, and apps
+already connected over the network are disconnected. The same data is saved in Firestore, see
+`backend_discovery.md`.
 
 ## Notes
 * Firebase ID tokens last about one hour. The app must get a fresh token (`getIdToken()`) before each (re)connect.

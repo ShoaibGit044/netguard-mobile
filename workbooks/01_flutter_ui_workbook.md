@@ -153,13 +153,15 @@ Centered column, max-width card-less layout: shield logo, title *NetGuard Mobile
 ### 4.2 Setup (`setup_screen.dart`)
 
 Three large `_SetupCard`s — *This phone (rooted)*, *Laptop over Wi-Fi*, *Laptop browser* — each
-with a `Hero` icon, a short description and `_Pill` tags. The current choice is marked. Choosing
-*Laptop over Wi-Fi* goes to `/pair`; the others connect to `127.0.0.1:8765` and go home.
+with a `Hero` icon, a short description and `_Pill` tags. The current choice is marked. Since version 2.3
+both laptop setups go to `/pair` (where the Suggested tab looks for the backend); *This phone* connects to
+`127.0.0.1:8765` and goes home.
 
-### 4.3 Pair (`pair_screen.dart`) — two tabs (`TabBar`)
+### 4.3 Pair (`pair_screen.dart`) — three tabs (`TabBar`)
 
 | Tab | How |
 |---|---|
+| **Suggested** (2.3, `widgets/suggested_backends.dart`) | a live Firestore list of the backends running under this account (`BackendDirectory.watch`). `planSuggestions` picks the addresses for the setup (local ones only on the same network, then the tunnel); each is tried with `/health` (3 s). Exactly one backend answers → it connects by itself. Each card shows its routes with a spinner, a tick or a block icon, and notes such as "10.120.11.90 is on another network than this device". |
 | **Scan QR** | `MobileScanner` camera view inside a `Stack` with a frame overlay. The QR text `netguard://pair?v=1&h=…&p=…&n=…&alt=…` is parsed by `PairingCode.parse`. |
 | **Enter address** | a `Form` with host + port, validated by `validateHost` / `validatePort` (e.g. `300.1.1.1` → *Each part of an IP address is 0 to 255*). |
 
@@ -283,6 +285,20 @@ Home: IdsCard                                   Alerts page: AlertsView
 > **Exercise 6.2** Why does `TrafficController.replaceAlerts` replace the whole list instead of merging,
 > when the `alerts` answer arrives after a reconnect? (Hint: what happens to alert ids when the backend restarts?)
 
+### 6.3 Finding the backend and its switches (added 2026-12-14, version 2.3)
+
+* **Suggested tab** (Part 4.3). It re-plans every 15 s and on every Firestore change, so a stopped backend
+  drops out after 90 s. Addresses already checked keep their result, so the 30-second heartbeat of a
+  backend does not start every check again (a "signature" of ids and addresses decides).
+* **Settings > Backend access** (`_BackendAccessSettings` in `settings_screen.dart`): two `SwitchListTile`s,
+  *Local network* and *Tunnel*, fed by `ConnectionService.accessStates` inside a `ListenableBuilder`, so they
+  also update when someone types `tunnel off` in the backend's window. Turning off the route the app itself
+  uses opens an `AlertDialog` first ("Disconnect this app?").
+* "Pair again" in Settings is now **Find backends** and is offered for both laptop setups.
+
+> **Exercise 6.3** The Suggested tab merges "This computer" into a backend's card only after `/health` on
+> 127.0.0.1 answers with a `backend_id`. Why can the app not match them before that?
+
 ### Responsive design
 1. **Phone-first layouts that adapt with `LayoutBuilder` breakpoints** (700 px for tiles, 720 px for
    the packet split view) instead of separate phone/web code.
@@ -358,8 +374,9 @@ NetGuard uses only Flutter's built-in tools — no Provider/Bloc:
 | `test/unit/layout_rules_test.dart` | desktop scale factor, node sizes by device type, `UiScale` logical size |
 | `test/unit/traffic_source_test.dart` | hello with/without `can_switch_source`, a switch, a failed switch keeps the mode |
 | `test/unit/ids_test.dart` | snapshots with and without `ids`, bad alert fields, `ids_capabilities`, alert list limits, red-ring rule |
+| `test/unit/backend_directory_test.dart` | same-network check, records older than 90 s, the order of addresses per setup, "This computer" merge, best route, `access` messages |
 | `test/widget/ids_widgets_test.dart` | Alerts page list, filter, details, empty states; Home IDS card learning / unusual / off / old backend / limited |
-| `flutter test` | all **63 tests pass** (2026-12-12; 46 on 2026-12-11, 43 on 2026-12-06) |
+| `flutter test` | all **78 tests pass** (2026-12-14; 63 on 2026-12-12, 46 on 2026-12-11, 43 on 2026-12-06) |
 | `flutter build web --release` / `flutter build apk --release` | build checks (release APK 72.3 MB, 2026-12-11) |
 
 > **Final exercise.** Add a fourth `_Stat` card on Home showing the number of saved sessions. Which

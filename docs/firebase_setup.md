@@ -3,7 +3,8 @@
 The project `netguard-a991d` (Spark, free plan) is already set up: Email/Password sign-in, Firestore in
 `asia-south1`, and an account with `role: owner`. The current `firestore.rules` were deployed on
 2026-12-06; before that the live rules were older and refused "Save session" with `permission-denied`.
-Version 2.2 (IDS) changed the rules again; **they were deployed on 2026-12-12** (see below).
+Version 2.2 (IDS) changed the rules again; they were deployed on 2026-12-12.
+Version 2.3 changed the rules again; **they were deployed on 2026-12-14** (see the next section).
 Deploy again after every change to the rules file (step 1 below). This page lists what each part is for,
 what changed in version 2, and how to check that everything still works.
 
@@ -14,11 +15,28 @@ what changed in version 2, and how to check that everything still works.
 | Register, log in, log out | Authentication (Email/Password) | `services/auth_service.dart` |
 | User profile, single Owner | Firestore `users/{uid}` | `services/user_repository.dart` |
 | Saved capture sessions (create, list, rename, delete) | Firestore `users/{uid}/sessions/{id}` | `services/session_repository.dart` |
+| Running backends, so the app can suggest them (2.3) | Firestore `users/{uid}/backends/{id}`, written by the backend after its login | `backend/presence.py`, `services/backend_directory.dart` |
 | Backend accepts only signed-in users | ID token checked by the backend (`--auth google-auth --project-id netguard-a991d`) | `backend/auth.py` |
 
 Raw snapshots are no longer written to Firestore (the old `traffic_snapshots` collection and the
 "Save snapshots" switch are gone). Sessions store a short summary instead: far fewer writes on the free plan,
 and no packet contents in the cloud.
+
+## Things to do after updating to version 2.3 (backend finds itself)
+
+1. **Deploy the rules.** In the `firebase/` folder:
+
+       firebase deploy --only firestore:rules --project netguard-a991d
+
+   Done on 2026-12-14. The rules add `users/{uid}/backends/{id}` (only the owner, `lastSeen` must be
+   Firebase's time, only `trycloudflare.com` addresses). Without them the backend prints "Firebase refused
+   the write (permission denied ...)" and the app finds nothing under Suggested.
+   A TTL policy on `expireAt` was tried too, but Firebase refused it: TTL needs the paid Blaze plan. So the
+   app deletes the user's expired records itself (`BackendDirectory.deleteExpired`).
+2. Nothing else: Email/Password login is already on, and the backend uses the same web API key as the app
+   (read from `app/lib/firebase_options.dart`, which stays git-ignored).
+3. Check: start the backend and log in. Firestore > users > your uid > backends shows one document whose
+   `lastSeen` changes every 30 seconds. Press Ctrl+C: the document disappears.
 
 ## Things to do after updating to version 2.2 (intrusion detection)
 

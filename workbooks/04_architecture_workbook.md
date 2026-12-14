@@ -1375,6 +1375,39 @@ score) runs on worker threads, so neither the capture nor the event loop waits.
 
 ---
 
+### 6.10 The app finds the backend through Firebase (added 2026-12-14)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant U as User at the laptop
+    participant BE as Backend (main.py, Presence)
+    participant CF as cloudflared
+    participant FA as Firebase Auth
+    participant FS as Firestore
+    participant APP as App (Suggested tab)
+
+    U->>BE: start script, email + password
+    BE->>FA: accounts:signInWithPassword
+    FA-->>BE: idToken, refreshToken, uid
+    BE->>CF: tunnel --url http://127.0.0.1:8765
+    CF-->>BE: address, then "Registered tunnel connection"
+    BE->>FS: commit users/uid/backends/id (lastSeen = REQUEST_TIME)
+    loop every 30 s
+        BE->>FS: commit the record again
+    end
+    APP->>FS: listen to users/uid/backends
+    FS-->>APP: records (old ones dropped)
+    APP->>BE: GET /health on the local address (same network only)
+    APP->>CF: GET /health on the tunnel address
+    CF->>BE: forwarded from 127.0.0.1
+    BE-->>APP: ok + backend_id
+    APP->>BE: WebSocket /ws (exactly one backend answered)
+    U->>BE: types "local off"
+    BE->>FS: record without local addresses
+    BE-->>APP: access message, network clients disconnected
+```
+
 ## 7. State diagram of the live connection
 
 ```mermaid
@@ -1400,6 +1433,23 @@ Retry waits 2, 4, 8, 16, then 30 s. The watchdog fires when nothing arrives for 
 ```mermaid
 erDiagram
     USERS ||--o{ SESSIONS : has
+    USERS ||--o{ BACKENDS : "runs (2.3)"
+    BACKENDS {
+        string id PK
+        string name
+        string platform
+        int port
+        int version
+        string auth
+        string source
+        bool localEnabled
+        array lanHosts
+        bool tunnelEnabled
+        string tunnelUrl
+        timestamp startedAt
+        timestamp lastSeen
+        timestamp expireAt
+    }
     USERS {
         string uid PK
         string email
@@ -1435,7 +1485,10 @@ Field limits: `role` is `user` or `owner`; `name` 1 to 60 characters; `note` up 
 `location` is `{lat, lng, accuracyM}` or null; `alertCount` and `highAlertCount` are optional (both or
 neither), whole numbers from 0 to 1,000,000, and `highAlertCount` is at most `alertCount`.
 
-Path: `users/{uid}` and `users/{uid}/sessions/{sessionId}`. Only `name`, `note` and `updatedAt` of a
+Path: `users/{uid}`, `users/{uid}/sessions/{sessionId}` and (2.3) `users/{uid}/backends/{backendId}`.
+A backend record is written by the backend itself while it runs: `lastSeen` must be Firebase's time,
+`expireAt` at most one hour ahead (after a crash the app deletes the record once `expireAt` has passed), `tunnelUrl` only `https://….trycloudflare.com`,
+and a switched-off part keeps no address. Only `name`, `note` and `updatedAt` of a
 session can change after it is saved; the Owner role is set by hand in the Firebase console.
 
 ---

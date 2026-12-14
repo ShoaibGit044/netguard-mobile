@@ -7,7 +7,8 @@ set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT/backend"
 termux-wake-lock 2>/dev/null || true          # keep running with the screen off
-COMMON="--host 127.0.0.1 --port 8765 --auth google-auth --project-id netguard-a991d --no-qr"
+# The app on this phone always uses 127.0.0.1, so no account record and no tunnel are needed.
+COMMON="--host 127.0.0.1 --port 8765 --auth google-auth --project-id netguard-a991d --no-qr --account none --no-tunnel"
 if [ "${1:-}" = "simulate" ]; then
   exec python main.py $COMMON --source simulate
 elif command -v su >/dev/null 2>&1 && su -c true 2>/dev/null; then

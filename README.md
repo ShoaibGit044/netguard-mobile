@@ -22,6 +22,11 @@ topology map. Firebase handles login, the Owner role and saved sessions.
 | Laptop over Wi-Fi | laptop | phone, paired by QR code | `.\scripts\start_laptop_wifi.ps1 -Venv .venv` |
 | Laptop browser | laptop | Chrome on the laptop | `.\scripts\start_laptop_browser.ps1 -Venv .venv` |
 
+**Version 2.3:** the start scripts ask for your NetGuard email and password, then the app finds the laptop by
+itself (pairing screen, tab Suggested): its local address when you are on the same network, and its
+Cloudflare tunnel from anywhere. Type `help` in the backend's window for the Local network and Tunnel
+switches; they are also in the app under Settings > Backend access. How it works: `docs/backend_discovery.md`.
+
 Run the start scripts from the project folder (where `scripts` and `.venv` are), not from `backend`. The browser
 setup needs `flutter build web` in `app` first. If PowerShell says a script "is not digitally signed", run
 `Get-ChildItem scripts -File | Unblock-File` once (details in docs/setups.md).

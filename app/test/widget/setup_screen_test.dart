@@ -61,4 +61,17 @@ void main() {
     SharedPreferences prefs = await SharedPreferences.getInstance();
     expect(prefs.getString('netguard_setup'), 'laptop_wifi');
   });
+
+  testWidgets('choosing "Laptop browser" uses 127.0.0.1 and opens the suggestions (v2.3)', (tester) async {
+    tester.view.physicalSize = const Size(800, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(app());
+    await tester.tap(find.text('Laptop browser'));
+    await tester.pumpAndSettle();
+    expect(find.text('PAIR'), findsOneWidget);
+    AppSettings s = AppServices.settings.value;
+    expect(s.setup, RunSetup.laptopBrowser);
+    expect(s.webSocketUri('T').host, '127.0.0.1');
+  });
 }

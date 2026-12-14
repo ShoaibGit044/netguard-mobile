@@ -10,10 +10,12 @@ import '../services/app_services.dart';
 class SetupScreen extends StatelessWidget {
   const SetupScreen({super.key});
 
+  // Version 2.3: both laptop setups open the pairing screen, whose Suggested tab lists
+  // the backends running under this account (and connects by itself when only one answers).
   Future<void> choose(BuildContext context, RunSetup setup) async {
     AppSettings current = AppServices.settings.value;
     if (setup == RunSetup.laptopWifi) {
-      // the address comes from the QR code (or the manual form) on the next screen
+      // the address comes from the suggestions, the QR code or the manual form
       await AppServices.updateSettings(current.copyWith(setup: setup));
       if (context.mounted) context.go('/pair');
       return;
@@ -24,7 +26,8 @@ class SetupScreen extends StatelessWidget {
       localHost: '127.0.0.1',
       localPort: AppSettings.defaultPort,
     ));
-    if (context.mounted) context.go('/');
+    if (!context.mounted) return;
+    context.go(setup == RunSetup.laptopBrowser ? '/pair' : '/');
   }
 
   @override
@@ -58,9 +61,9 @@ class SetupScreen extends StatelessWidget {
                 recommended: recommended == RunSetup.laptopWifi,
                 where: 'Backend on a laptop, this app on a phone',
                 steps: const [
-                  'On the laptop: scripts\\start_laptop_wifi.ps1 (Administrator)',
-                  'Open http://localhost:8765/pair on the laptop',
-                  'Scan its QR code on the next screen',
+                  'On the laptop: scripts\\start_laptop_wifi.ps1 (Administrator), log in there',
+                  'The next screen finds the laptop by itself',
+                  'No luck? Scan the QR code at http://localhost:8765/pair',
                 ],
                 note: 'Shows the laptop\'s traffic, and every phone that uses the laptop\'s hotspot.',
                 onTap: () => choose(context, RunSetup.laptopWifi),

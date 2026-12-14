@@ -171,6 +171,63 @@ describe('users/{uid}/sessions/{id}', () => {
   });
 });
 
+function backend(extra = {}) {
+  return {
+    name: 'LAPTOP',
+    platform: 'windows',
+    port: 8765,
+    version: 1,
+    auth: 'google-auth',
+    source: 'real',
+    localEnabled: true,
+    lanHosts: [{ ip: '10.120.11.90', prefix: 16 }],
+    tunnelEnabled: true,
+    tunnelUrl: 'https://blue-cat-hill.trycloudflare.com',
+    startedAt: Timestamp.now(),
+    lastSeen: serverTimestamp(),
+    expireAt: Timestamp.fromMillis(Date.now() + 10 * 60 * 1000),
+    ...extra,
+  };
+}
+
+describe('users/{uid}/backends/{id}', () => {
+  test('a backend logged in as Alice saves and removes its own record', async () => {
+    await assertSucceeds(setDoc(doc(db(ALICE), 'users/alice/backends/b1'), backend()));
+    await assertSucceeds(setDoc(doc(db(ALICE), 'users/alice/backends/b1'), backend({ tunnelEnabled: false, tunnelUrl: null })));
+    await assertSucceeds(getDoc(doc(db(ALICE), 'users/alice/backends/b1')));
+    await assertSucceeds(deleteDoc(doc(db(ALICE), 'users/alice/backends/b1')));
+  });
+  test('nobody else can read, write or delete it', async () => {
+    await assertSucceeds(setDoc(doc(db(ALICE), 'users/alice/backends/b1'), backend()));
+    await assertFails(setDoc(doc(db(BOB), 'users/alice/backends/b2'), backend()));
+    await assertFails(getDoc(doc(db(BOB), 'users/alice/backends/b1')));
+    await assertFails(getDocs(collection(db(OWNER), 'users/alice/backends')));
+    await assertFails(deleteDoc(doc(db(BOB), 'users/alice/backends/b1')));
+    await assertFails(setDoc(doc(db(null), 'users/alice/backends/b3'), backend()));
+  });
+  test('lastSeen must be Firebase time, and expireAt within an hour', async () => {
+    await assertFails(setDoc(doc(db(ALICE), 'users/alice/backends/b1'), backend({ lastSeen: Timestamp.now() })));
+    await assertFails(setDoc(doc(db(ALICE), 'users/alice/backends/b1'),
+      backend({ expireAt: Timestamp.fromMillis(Date.now() + 2 * 60 * 60 * 1000) })));
+    await assertFails(setDoc(doc(db(ALICE), 'users/alice/backends/b1'),
+      backend({ expireAt: Timestamp.fromMillis(Date.now() - 1000) })));
+  });
+  test('switched-off parts may not keep their addresses', async () => {
+    await assertFails(setDoc(doc(db(ALICE), 'users/alice/backends/b1'), backend({ tunnelEnabled: false })));
+    await assertFails(setDoc(doc(db(ALICE), 'users/alice/backends/b1'), backend({ localEnabled: false })));
+    await assertSucceeds(setDoc(doc(db(ALICE), 'users/alice/backends/b1'), backend({ localEnabled: false, lanHosts: [] })));
+  });
+  test('only Cloudflare quick-tunnel addresses and sane values', async () => {
+    await assertFails(setDoc(doc(db(ALICE), 'users/alice/backends/b1'), backend({ tunnelUrl: 'https://evil.example.com' })));
+    await assertFails(setDoc(doc(db(ALICE), 'users/alice/backends/b1'), backend({ port: 70000 })));
+    await assertFails(setDoc(doc(db(ALICE), 'users/alice/backends/b1'), backend({ source: 'other' })));
+    await assertFails(setDoc(doc(db(ALICE), 'users/alice/backends/b1'),
+      backend({ lanHosts: Array.from({ length: 9 }, (_, i) => ({ ip: `10.0.0.${i}`, prefix: 24 })) })));
+    await assertFails(setDoc(doc(db(ALICE), 'users/alice/backends/b1'), backend({ extra: 1 })));
+    await assertFails(setDoc(doc(db(ALICE), 'users/alice/backends/bad-id!'), backend()));
+  });
+});
+
 describe('everything else', () => {
   test('unknown collections are closed', async () => {
     await assertFails(setDoc(doc(db(ALICE), 'traffic_snapshots/x'), { a: 1 }));

@@ -6,9 +6,13 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import '../models/app_settings.dart';
 import '../models/pairing.dart';
 import '../services/app_services.dart';
+import '../services/backend_directory.dart';
 import '../services/health_service.dart';
+import '../widgets/suggested_backends.dart';
 
-// Setup 2: connect this phone to the laptop. Two tabs:
+// Connect to a backend (setups 2 and 3). Three tabs:
+//   Suggested - the backends running under this account, found in Firestore (version 2.3);
+//               connects by itself when exactly one answers
 //   Scan QR   - point the camera at http://localhost:8765/pair on the laptop (Lecture 18: camera)
 //   Enter address - type the address by hand (a validated Form)
 // Each address is checked with GET /health before it is saved.
@@ -85,6 +89,21 @@ class _PairScreenState extends State<PairScreen> {
     });
   }
 
+  // A suggested route already answered /health, so it is saved straight away.
+  Future<void> connectRoute(BackendRoute route, String name) async {
+    if (busy) return;
+    setState(() {
+      busy = true;
+      message = null;
+    });
+    await AppServices.updateSettings(route.settings.copyWith(setupDone: true));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Connected to $name (${route.label.toLowerCase()}: ${route.address})')),
+    );
+    context.go('/');
+  }
+
   // Keeps the address even though the check failed (the backend may be off right now).
   Future<void> saveAnyway() async {
     PairingCode? code = lastCode;
@@ -103,14 +122,16 @@ class _PairScreenState extends State<PairScreen> {
   @override
   Widget build(BuildContext context) {
     bool canScan = !kIsWeb;
+    RunSetup setup = AppServices.settings.value.setup;
     return DefaultTabController(
-      length: canScan ? 2 : 1,
+      length: canScan ? 3 : 2,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Pair with your laptop'),
+          title: const Text('Connect to your backend'),
           leading: BackButton(onPressed: () => context.go('/setup')),
           bottom: TabBar(
             tabs: [
+              const Tab(icon: Icon(Icons.travel_explore), text: 'Suggested'),
               if (canScan) const Tab(icon: Icon(Icons.qr_code_scanner), text: 'Scan QR'),
               const Tab(icon: Icon(Icons.edit_outlined), text: 'Enter address'),
             ],
@@ -123,6 +144,7 @@ class _PairScreenState extends State<PairScreen> {
               child: TabBarView(
                 physics: const NeverScrollableScrollPhysics(), // swiping would fight the camera view
                 children: [
+                  SuggestedBackends(setup: setup, enabled: !busy, onConnect: connectRoute),
                   if (canScan) _ScanTab(enabled: !busy, onCode: connect),
                   _ManualTab(enabled: !busy, onSubmit: connect),
                 ],

@@ -1,5 +1,6 @@
 # secrets: never commit
 backend/serviceAccountKey.json
+backend/.backend_id
 *.json.key
 .env
 # Python

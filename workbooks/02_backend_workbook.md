@@ -24,7 +24,10 @@ WebSocket.
 | `devices.py` | 61 | device-type guess (router, dns, server, virtual, raspberry-pi, iot, phone, device) |
 | `snapshot.py` | 176 | `SnapshotBuilder`: adds packets of one interval into one JSON snapshot |
 | `streaming.py` | 187 | `StreamHub`: the timer, broadcasts, handles app commands (also the IDS ones) |
-| `auth.py` | 103 | Firebase ID-token check: `firebase-admin`, `google-auth` or `none` |
+| `auth.py` | 120 | Firebase ID-token check: `firebase-admin`, `google-auth` or `none`; `OwnerOnlyVerifier` (2.3) |
+| `cloud_account.py` | 201 | 2.3: email + password login (Firebase REST), token refresh, Firestore writes as that user |
+| `presence.py` | 289 | 2.3: the backend's Firestore record, heartbeat, Local network / Tunnel switches, terminal commands |
+| `tunnel.py` | 121 | 2.3: starts and stops `cloudflared`, reads the quick-tunnel address |
 | `netinfo.py`, `pairing_page.py` | 87 + 37 | the laptop's LAN addresses, the QR pairing page |
 | `ids/__init__.py` | 180 | `IdsEngine`: the three IDS layers and the last 100 alerts (Part 10) |
 | `ids/rules_engine.py` | 262 | IDS layer 1: header rules |
@@ -32,7 +35,7 @@ WebSocket.
 | `ids/anomaly.py` | 293 | IDS layer 3: anomaly score (PyOD / scikit-learn / z-score) |
 | `rules/default_signatures.json` | 69 | the built-in signatures |
 | `requirements-ids.txt` | | optional IDS engines (not needed to run) |
-| `tests/` | 14 files | **146 pytest tests** |
+| `tests/` | 16 files | **171 pytest tests** (+2 that need the Firebase emulators) |
 
 ---
 
@@ -220,7 +223,7 @@ Start scripts: `scripts/start_laptop_wifi.ps1` (setup 2), `scripts/start_laptop_
 
 ---
 
-## Part 9 — Tests (`backend/tests`, 146 passing on 2026-12-12)
+## Part 9 — Tests (`backend/tests`, 171 passing on 2026-12-14)
 
 | File | What it proves |
 |---|---|
@@ -237,6 +240,8 @@ Start scripts: `scripts/start_laptop_wifi.ps1` (setup 2), `scripts/start_laptop_
 | `test_ids_anomaly.py` | features, warm-up, 0..1 score, alarm only after 3 bad intervals (each engine), reset, relearn, z-score alone |
 | `test_ids_engine.py` | alert fields and `simulated`, packet links, payload never in JSON, filter does not hide attacks, every reset trigger, `--ids off`, start-up with every optional library blocked |
 | `test_ids_demo.py` | each `simulate_attack` kind gives its alert; refused in real mode |
+| `test_presence.py` | 2.3 with fake Firebase and fake cloudflared: login and wrong password, token refresh, Firestore value format, subnet size from the route table, record + delete, both switches (403 for network clients), terminal commands, tunnel address only after registration, owner-only access, `set_access` |
+| `test_presence_emulator.py` | 2.3 against the Auth + Firestore emulators and the real rules (skipped without them) |
 
 > **Final exercise.** Add `"QUIC"` as its own protocol for UDP 443. Which three files change, and
 > which test would you extend first?
@@ -318,4 +323,40 @@ Python 3.14 wheel. Measured: yara-x 0.007 ms and `re` 0.59 ms per 4 KB payload; 
 >
 > **Exercise 10.2** `set_interval` resets the anomaly baseline only when the value really changes. Find the
 > app code that sends `set_interval` on every connect, and explain what would go wrong otherwise.
+
+---
+
+## Part 11 — The backend finds itself (`presence.py`, added 2026-12-14, version 2.3)
+
+Goal: the app should not need typed addresses. The backend says where it can be reached, under the
+user's account, only while it runs. Full description: `docs/backend_discovery.md`.
+
+1. **Login** (`main.log_in` → `CloudAccount.sign_in`): email and password typed in the terminal
+   (`getpass` hides it), sent to `identitytoolkit … accounts:signInWithPassword` with the *web* API key
+   (read from the git-ignored `app/lib/firebase_options.dart`). The answer gives an ID token (1 hour) and a
+   refresh token; `id_token()` refreshes 5 minutes before the hour ends. Three wrong tries stop the start.
+2. **Record** (`Presence.record`): name, port, source, `localEnabled` + `lanHosts` (`netinfo.lan_networks`:
+   each address with its subnet size from scapy's route table), `tunnelEnabled` + `tunnelUrl`, `startedAt`,
+   `expireAt`. Written with Firestore's `documents:commit` and a `REQUEST_TIME` transform, so `lastSeen` is
+   Firebase's clock, which the rules check.
+3. **Heartbeat**: a daemon thread writes the record every 30 s. Firebase errors are printed once, not every
+   30 s, and "saved again" when it works again. `stop()` (FastAPI lifespan end) deletes the record.
+   After a crash the app deletes the record once `expireAt` has passed (TTL would need the paid plan).
+4. **Tunnel** (`tunnel.Tunnel`): `cloudflared tunnel --url http://127.0.0.1:<port>`; a reader thread watches
+   its log for the address and passes it on after "Registered tunnel connection". If it exits, the switch
+   goes off with the reason. Never with `--auth none`.
+5. **Switches**: `set_local` / `set_tunnel`, from the terminal (`run_console` reads stdin lines:
+   `local on|off`, `tunnel on|off`, `status`, `help`) or from the app (`set_access` in `StreamHub`). Each
+   change rewrites the record and calls the listeners; `StreamHub.access_changed` sends an `access` message
+   to every app and closes the WebSockets of network clients when the local network goes off.
+6. **The check**: `LocalNetworkSwitch`, a small ASGI middleware, refuses every HTTP and WebSocket client that
+   is not loopback while the local network is off. cloudflared connects from 127.0.0.1, which is why uvicorn
+   must run with `proxy_headers=False` (otherwise `X-Forwarded-For` replaces the client address).
+7. **Who may connect**: `OwnerOnlyVerifier` wraps the token check; a valid token of another account is refused.
+
+> **Exercise 11.1** Why does the record carry `expireAt` when the backend already deletes it on Ctrl+C?
+> Name two ways a backend can stop without running its shutdown code.
+>
+> **Exercise 11.2** The heartbeat writes every 30 s and the app trusts a record for 90 s. What would go wrong
+> with 30 s and 30 s?
 

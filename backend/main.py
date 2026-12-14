@@ -10,10 +10,17 @@ Examples
     python main.py --auth google-auth --project-id netguard-a991d # real capture, real login check
     python main.py --list-ifaces                                  # which network cards can be captured
     python main.py --ids off                                      # no intrusion detection
+    python main.py --account none --no-tunnel                     # no login, no tunnel
+
+At start the backend asks for the NetGuard email and password (the app's login). It then
+saves where it can be reached (local addresses and the tunnel) under that account, so the
+app can suggest it; see presence.py. Type 'help' in the terminal for the switches.
 """
 import argparse
 import asyncio
+import getpass
 import sys
+import threading
 from contextlib import asynccontextmanager
 from typing import Optional
 
@@ -24,12 +31,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 from starlette.websockets import WebSocketDisconnect
 
-from auth import AuthError, Verifier, build_verifier
-from config import Config, PROTOCOL_VERSION
+from auth import AuthError, OwnerOnlyVerifier, Verifier, build_verifier
+from cloud_account import CloudAccount, CloudError, find_web_api_key
+from config import Config, DEFAULT_PROJECT_ID, PROTOCOL_VERSION
 from discovery import EndpointRegistry
 from ids import IdsEngine
 import netinfo
 import pairing_page
+from presence import Presence
 from capture.switcher import SourceSwitcher
 from snapshot import SnapshotBuilder
 from streaming import StreamHub
@@ -76,7 +85,30 @@ def _real_source(source: str, config: Config, on_packet, on_bytes):
     raise RuntimeError(f"unknown source: {source}")
 
 
-def create_app(config: Config, verifier: Verifier, source=None) -> FastAPI:
+class LocalNetworkSwitch:
+    """Refuses every client that is not on this computer while the Local network switch
+    is off. The tunnel arrives from cloudflared on 127.0.0.1, so it is not affected."""
+
+    def __init__(self, app, presence: Presence):
+        self.app = app
+        self.presence = presence
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] in ("http", "websocket"):
+            client = scope.get("client")
+            if not self.presence.allows_client(client[0] if client else None):
+                if scope["type"] == "websocket":
+                    await send({"type": "websocket.close", "code": 1008})
+                    return
+                await send({"type": "http.response.start", "status": 403,
+                            "headers": [(b"content-type", b"text/plain")]})
+                await send({"type": "http.response.body",
+                            "body": b"NetGuard: the local network is switched off on this backend"})
+                return
+        await self.app(scope, receive, send)
+
+
+def create_app(config: Config, verifier: Verifier, source=None, presence: Optional[Presence] = None) -> FastAPI:
     registry = EndpointRegistry()
     builder = SnapshotBuilder(registry, max_packets=config.max_packets)
     # The switcher holds the source in use; the app can swap real <-> fake traffic.
@@ -94,26 +126,42 @@ def create_app(config: Config, verifier: Verifier, source=None) -> FastAPI:
     ids.tag_packet = builder.tag_packet
     builder.ids = ids if config.ids else None
     hub_holder = {}
+    if presence is not None:
+        # only the account this backend is logged in to may connect
+        verifier = OwnerOnlyVerifier(verifier, lambda: presence.account.uid if presence.account else None)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        hub = StreamHub(builder, lambda: capture.name, config.interval_sec, switcher=capture, ids=ids)
+        hub = StreamHub(builder, lambda: capture.name, config.interval_sec, switcher=capture, ids=ids,
+                        presence=presence)
         hub_holder["hub"] = hub
         app.state.hub = hub
         ids.start()
         capture.start()
         hub.start()
+        if presence is not None:
+            loop = asyncio.get_running_loop()
+            presence.add_listener(
+                lambda state: asyncio.run_coroutine_threadsafe(hub.access_changed(state), loop))
+            await asyncio.to_thread(presence.start)   # Firebase record, heartbeat, tunnel
         try:
             yield
         finally:
+            if presence is not None:
+                await asyncio.to_thread(presence.stop)
             await hub.stop()
             capture.stop()
             ids.stop()
 
     app = FastAPI(title="NetGuard backend", version=str(PROTOCOL_VERSION), lifespan=lifespan)
     app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+    if presence is not None:
+        app.add_middleware(LocalNetworkSwitch, presence=presence)
+    app.state.presence = presence
     app.state.builder = builder
     app.state.capture = capture
+    if presence is not None:
+        presence.source_mode = lambda: capture.mode   # real or fake right now
     app.state.ids = ids
 
     async def check_token(token: Optional[str]):
@@ -139,9 +187,12 @@ def create_app(config: Config, verifier: Verifier, source=None) -> FastAPI:
             "clients": len(hub.clients) if hub else 0,
             "capture_error": capture.error,
             "ids_capabilities": ids.capabilities(with_stats=True),   # engines, bad rule files, scan counts
+            "access": presence.state() if presence is not None else None,
         }
 
     def pairing_hosts():
+        if presence is not None and not presence.local_enabled:
+            return []                       # local network switched off
         # a backend bound to 127.0.0.1 can only be reached from this device
         if config.host in ("127.0.0.1", "localhost"):
             return ["127.0.0.1"]
@@ -226,6 +277,11 @@ def parse_args(argv=None) -> Config:
     parser.add_argument("--ids-model", choices=["auto", "pyod", "sklearn", "zscore"], default="auto",
                         help="anomaly engine; auto = PyOD, then scikit-learn, then built-in z-score")
     parser.add_argument("--rules-dir", default=None, help="folder with extra .yar rules (default backend/rules)")
+    parser.add_argument("--account", choices=["ask", "none"], default=None,
+                        help="ask = log in at start so the app can find this backend "
+                             "(default, except with --auth none)")
+    parser.add_argument("--no-tunnel", action="store_true",
+                        help="do not start the Cloudflare tunnel (it starts by default)")
     parser.add_argument("--ids-warmup", type=int, default=60,
                         help="intervals with traffic the anomaly layer learns from (default 60)")
     args = parser.parse_args(argv)
@@ -234,8 +290,72 @@ def parse_args(argv=None) -> Config:
                     service_account=args.service_account, project_id=args.project_id,
                     web_dir=args.web_dir, show_qr=not args.no_qr, list_ifaces=args.list_ifaces,
                     ids=args.ids == "on", ids_model=args.ids_model, rules_dir=args.rules_dir,
-                    ids_warmup=args.ids_warmup)
+                    ids_warmup=args.ids_warmup, tunnel=not args.no_tunnel,
+                    # --auth none is test mode: no login unless asked for
+                    account=args.account or ("none" if args.auth == "none" else "ask"))
     return config
+
+
+def log_in(config: Config) -> Optional[CloudAccount]:
+    """Asks for the NetGuard email and password, so this backend is saved under that
+    account. NETGUARD_EMAIL / NETGUARD_PASSWORD are used instead when set (tests only)."""
+    if config.account == "none":
+        print("Account: not signed in (--account none). The app cannot suggest this backend.")
+        return None
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    try:
+        account = CloudAccount(find_web_api_key(root), config.project_id or DEFAULT_PROJECT_ID)
+    except CloudError as error:
+        raise RuntimeError(f"cannot log in: {error}. Or start with --account none.")
+    email = os.environ.get("NETGUARD_EMAIL")
+    password = os.environ.get("NETGUARD_PASSWORD")
+    if email and password:
+        account.sign_in(email, password)
+        print(f"Account: signed in as {account.email}")
+        return account
+    if not sys.stdin.isatty():
+        raise RuntimeError("cannot ask for the login here (no terminal). Use --account none.")
+    print("Log in with your NetGuard account (the same email and password as in the app).")
+    for attempt in range(3):
+        email = input("Email: ").strip()
+        password = getpass.getpass("Password (not shown): ")
+        try:
+            account.sign_in(email, password)
+            print(f"Account: signed in as {account.email}")
+            return account
+        except CloudError as error:
+            print(f"Login failed: {error}." + (" Try again." if attempt < 2 else ""))
+    raise RuntimeError("login failed 3 times. Start again, or use --account none.")
+
+
+def run_console(presence: Presence) -> None:
+    """Reads commands like 'tunnel off' typed in the backend's terminal."""
+    def loop():
+        while True:
+            try:
+                line = sys.stdin.readline()
+            except (OSError, ValueError):
+                return
+            if not line:                     # stdin closed
+                return
+            answer = presence.command(line)
+            if answer:
+                print(answer, flush=True)
+    threading.Thread(target=loop, daemon=True).start()
+
+
+def make_presence(config: Config, verifier: Verifier, account: Optional[CloudAccount]) -> Presence:
+    from tunnel import Tunnel
+    presence = Presence(
+        port=config.port, host=config.host, name=netinfo.device_name(), version=PROTOCOL_VERSION,
+        auth=verifier.name,
+        source_mode=lambda: "simulate" if config.source == "simulate" else "real",  # create_app sets the live one
+        lan_networks=lambda: netinfo.lan_networks(netinfo.lan_ipv4_addresses()),
+        account=account, tunnel_factory=lambda port, on_change: Tunnel(port, on_change),
+        tunnel=config.tunnel)
+    if config.tunnel and not presence.tunnel_available:
+        print(f"Tunnel: not started ({presence.tunnel_error})")
+    return presence
 
 
 def print_interfaces() -> None:
@@ -277,8 +397,10 @@ def main(argv=None) -> None:
         return
     try:
         verifier = build_verifier(config.auth, config.service_account, config.project_id)
-        app = create_app(config, verifier)
-    except (AuthError, RuntimeError) as error:
+        account = log_in(config)
+        presence = make_presence(config, verifier, account)
+        app = create_app(config, verifier, presence=presence)
+    except (AuthError, RuntimeError, CloudError) as error:
         print("ERROR:", error)
         sys.exit(1)
     if verifier.name == "none":
@@ -292,9 +414,15 @@ def main(argv=None) -> None:
     print_pairing(config)
     if config.web_dir:
         print(f"Web app (setup 3): open http://localhost:{config.port} in Chrome")
+    if sys.stdin.isatty():
+        print("Type help for the commands (tunnel on/off, local on/off, status).")
+        run_console(presence)
     # keep-alive pings every 20 s so Cloudflare / carrier proxies do not drop idle streams
+    # proxy_headers=False: the client address is the real connection, never a header a
+    # proxy added. cloudflared adds X-Forwarded-For; trusting it would make tunnel
+    # visitors look like network devices, and the Local network switch would refuse them.
     uvicorn.run(app, host=config.host, port=config.port, ws_ping_interval=20, ws_ping_timeout=20,
-                log_level="warning")
+                log_level="warning", proxy_headers=False)
 
 
 if __name__ == "__main__":

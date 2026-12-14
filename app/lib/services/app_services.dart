@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../models/app_settings.dart';
 import 'auth_service.dart';
+import 'backend_directory.dart';
 import 'device_type_store.dart';
 import 'traffic_controller.dart';
 import 'connection_service.dart';
@@ -19,6 +20,7 @@ class AppServices {
   static final UserRepository users = UserRepository();
   static final ConnectionService connection = ConnectionService();
   static final HealthService health = HealthService();
+  static final BackendDirectory backends = BackendDirectory();
   static final DeviceTypeStore deviceTypeStore = DeviceTypeStore();
   static final SessionRepository sessions = SessionRepository();
   static final IpInfoService ipInfo = IpInfoService();

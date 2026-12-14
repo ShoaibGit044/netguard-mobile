@@ -42,6 +42,25 @@ if only the interval changed, just send a command.
 
 ---
 
+## Part 1b — Version 2.3: the backend is found through Firebase
+
+```
+backend start ── login (email + password) ──> Firebase Auth
+      │
+      └─ every 30 s ──> Firestore users/{uid}/backends/{id}  {lanHosts, tunnelUrl, lastSeen ...}
+                                   │  (live listener)
+app (same account) <───────────────┘
+      │ planSuggestions(setup, records, myIps)
+      ├─ local address, only on the same network ──┐
+      └─ tunnel address while it runs ─────────────┤── GET /health (3 s) ── one backend answers → connect
+```
+
+* **Same network**: the app compares its own IPv4 addresses (`NetworkInterface.list`) with each
+  `{ip, prefix}`. The browser cannot read its addresses, so there only `/health` decides.
+* **Both sides change the switches**: app → `{"action":"set_access","tunnel":false}`; terminal →
+  `tunnel off`. Either way the backend rewrites the record and sends `{"type":"access", ...}` to every app.
+* **Who may connect**: a logged-in backend accepts only its own account (`OwnerOnlyVerifier`).
+
 ## Part 2 — Pairing (setup 2): QR → /health → saved address
 
 ```
@@ -204,11 +223,13 @@ The time-range part of the filter is always display-only.
 | Profile | `users/{uid}` | `UserRepository.getOrCreateProfile` (first login) | create own only, `role` must be `user`; only `displayName` editable; no delete |
 | All users | `users` (list) | `watchAllUsers` (Registered users screen) | only the **Owner** (`role == 'owner'`, set by hand in the console) |
 | Sessions | `users/{uid}/sessions/{id}` | `SessionRepository.add / watchAll / watchOne / update / delete` | only the owner of `uid`; strict schema (`validSession`), name ≤ 60, note ≤ 500, ≤ 5 top talkers, optional GPS, optional `alertCount` + `highAlertCount` (both or neither, whole numbers 0 to 1,000,000, high ≤ all; `validAlertCounts`); afterwards only `name`, `note`, `updatedAt` may change |
+| Running backends (2.3) | `users/{uid}/backends/{id}` | written by the **backend** (`presence.py`, REST as the logged-in user); read by `BackendDirectory.watch` | only the owner; strict schema (`validBackend`); `lastSeen == request.time`; `expireAt` within one hour; only `https://….trycloudflare.com`; no addresses for a switched-off part; the app deletes the user's records past `expireAt` (TTL needs the paid plan) |
 | everything else | — | — | denied |
 
 Sessions store **summaries only** (totals, averages, peak, protocols, top 5 talkers, optional
 location, and since 2026-12-12 the number of IDS alerts and high alerts) — never packet contents and
-never the alerts themselves. The rules are tested by **21 emulator tests, all passing** (2026-12-12).
+never the alerts themselves. The rules are tested by **26 emulator tests, all passing** (2026-12-14; 21 on 2026-12-12).
+The 2.3 rules were deployed on 2026-12-14 (`firebase deploy --only firestore:rules`).
 The new rules were deployed on 2026-12-12 (`firebase deploy --only firestore:rules`); they are needed before the new app saves
 sessions with alert counts to the real project.
 
@@ -228,6 +249,10 @@ sessions with alert counts to the real project.
 | Home says "This backend has no intrusion detection" | the backend is older than 2026-12-12, or not restarted after the update |
 | IDS layers show "limited" | the backend runs with `procnet` (no packet capture): no flags, ICMP, ARP or payloads |
 | No test attack buttons in Settings | real traffic is on; they only show with fake traffic (`simulate_attack` is refused in real mode) |
+| Suggested finds nothing | backend started with `--account none`, logged in with another account, or the 2.3 rules not deployed (the backend prints "permission denied") |
+| Suggested shows only the tunnel | phone on another network, or a network that keeps devices apart (university Wi-Fi) |
+| Tunnel: "No answer" | DNS on this network does not know the new name yet (`docs/backend_discovery.md`) |
+| "local network switched off (403)" | `local off` was typed in the backend window, or switched in Settings |
 | "Save session" fails after the IDS update | the live Firestore rules are older than `firestore.rules` (deploy again) |
 
 > **Final exercise.** Trace "the user changes the interval to 2 s in Settings" through every file:

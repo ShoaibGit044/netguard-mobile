@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../models/app_settings.dart';
+import '../models/backend_record.dart';
 import '../models/capture_state.dart';
 import '../models/ids.dart';
 import '../models/snapshot.dart';
@@ -45,6 +46,11 @@ class ConnectionService {
   Stream<List<IdsAlert>> get alertLists => _alertListController.stream;
   final StreamController<String> _idsNoteController = StreamController<String>.broadcast();
   Stream<String> get idsNotes => _idsNoteController.stream;
+
+  // Version 2.3: the backend's Local network / Tunnel switches (null for older backends).
+  final StreamController<BackendAccess?> _accessController = StreamController<BackendAccess?>.broadcast();
+  Stream<BackendAccess?> get accessStates => _accessController.stream;
+  BackendAccess? access;
 
   ConnectionStatus status = ConnectionStatus.disconnected;
   String? lastError; // why the last attempt failed
@@ -106,6 +112,16 @@ class ConnectionService {
   // ("simulate"). It answers with a source message to every connected app.
   bool setSource(String mode) {
     return _send({'action': 'set_source', 'source': mode});
+  }
+
+  // Switches the backend's local network access or its tunnel on or off. Every
+  // connected app gets the new state in an "access" message.
+  bool setAccess({bool? local, bool? tunnel}) {
+    return _send({
+      'action': 'set_access',
+      if (local != null) 'local': local,
+      if (tunnel != null) 'tunnel': tunnel,
+    });
   }
 
   // ---- intrusion detection ----
@@ -202,6 +218,9 @@ class ConnectionService {
         if (idsCapabilities != null) requestAlerts(); // alerts from before this app connected
         _sourceController.add(isSimulated ? 'simulate' : 'real');
         _setCaptureState(CaptureState.fromJson(decoded['capture']));
+        _setAccess(BackendAccess.fromJson(decoded['access']));
+      } else if (type == 'access') {
+        _setAccess(BackendAccess.fromJson(decoded));
       } else if (type == 'source') {
         Object? error = decoded['error'];
         if (error != null) {
@@ -228,6 +247,11 @@ class ConnectionService {
     } catch (error) {
       // A broken message is ignored. The stream keeps running.
     }
+  }
+
+  void _setAccess(BackendAccess? value) {
+    access = value;
+    _accessController.add(value);
   }
 
   void _setCaptureState(CaptureState state) {
@@ -278,5 +302,6 @@ class ConnectionService {
     _sourceController.close();
     _alertListController.close();
     _idsNoteController.close();
+    _accessController.close();
   }
 }
