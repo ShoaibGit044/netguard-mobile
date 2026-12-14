@@ -181,6 +181,16 @@ Still open for 2.3:
   (needs the paid Blaze plan), so the app now deletes expired records itself.
 * Manual tests M33 to M38 with the phone (needs your login, which only you type).
 * The final "401 through the tunnel" check (Cloudflare refused new quick tunnels after my test runs).
+## G5. Documents updated for version 2.3 (2026-12-14)
+
+| Document | Change |
+|---|---|
+| `docs/NetGuard_SRDS_v2.docx` + PDF | version 2.3: FR-51 to FR-56 (new 3.10), 6.10 design, Firestore backends, set_access/access messages, tests 171/78/26, M33 to M38, risks, plan status, how to run |
+| `docs/NetGuard_Final_Report.docx` + PDF | version 1.1: abstract, security, new backend files, app discovery, tests, limits, Appendix A with the start scripts |
+| `docs/NetGuard_Viva_Guide.docx` + PDF (new) | one document to read before the viva: pitch, demo plan, workflow, every code file, concepts, 25 questions with answers, numbers, limits |
+| `NetGuard Mobile 2.0 - Presentation v2.3.pptx` + PDF (project folder) | 23 slides: two new slides (the app finds the backend, two switches), updated setups, security, tests, changes, limits |
+| `NetGuard Mobile 2.0 - How to Run.pptx` + PDF (new, project folder) | 13 slides, only the ways to run it: setups, one-time steps, options, switches, tests, builds, troubleshooting |
+| `app/README.md`, `docs/setups.md` | version 2.3.0, Suggested tab, Backend access, Find backends |
 
 ## H. Review of the project description (2026-12-06)
 

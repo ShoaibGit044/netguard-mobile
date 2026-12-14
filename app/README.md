@@ -1,6 +1,6 @@
 # NetGuard app (Flutter)
 
-Android and web app that shows the backend's live traffic. Version 2.0.
+Android and web app that shows the backend's live traffic and intrusion alerts. Version 2.3.0 (build 4).
 
 `lib/firebase_options.dart` and the `android/` and `web/` folders are not in the zip on purpose: they are
 made on your machine. Copy `lib/`, `test/`, `assets/`, `pubspec.yaml` and `analysis_options.yaml` over an
@@ -35,14 +35,15 @@ Run: `flutter run` (phone) or `flutter run -d chrome` (browser). Release APK: `f
 |---|---|
 | `/login`, `/register` | Firebase email/password, validated forms |
 | `/setup` | first run: pick one of the three setups (docs/setups.md) |
-| `/pair` | setup 2: **Scan QR** (camera) or **Enter address** (form), each checked with /health |
+| `/pair` | setups 2 and 3: **Suggested** (backends found through Firebase, 2.3), **Scan QR** (camera) or **Enter address** (form), each checked with /health |
 | `/` | Home: link status, live numbers, Save session, a tile for every page |
 | `/throughput`, `/protocols` | line chart; pie or stacked bars |
 | `/talkers` | data and packets split into Total / In / Out, sort, filter, search; tap a row for details |
 | `/packets`, `/packet/:no` | Wireshark-style filter, Capture ON/OFF, scrollable table, packet layers + hex dump |
 | `/heatmap`, `/topology` | adjacency matrix; network map with device-type icons |
 | `/sessions`, `/sessions/:id` | saved sessions from Firestore; tabs Summary / Devices / Protocols, rename, delete |
-| `/settings`, `/users` | settings (theme, interval, pairing, reset); registered users (Owner only) |
+| `/alerts` | IDS alerts with severity and the layer that raised them (2.2) |
+| `/settings`, `/users` | settings (theme, interval, Find backends, Backend access switches, IDS, reset); registered users (Owner only) |
 
 ## Course topics used
 
@@ -66,14 +67,15 @@ Run: `flutter run` (phone) or `flutter run -d chrome` (browser). Release APK: `f
     flutter test                     # unit + widget tests
     flutter analyze
 
-`test/unit` checks the logic (parsing, history, filter, sorting, sessions, pairing, settings) against
+78 tests (2026-12-14). `test/unit` checks the logic (parsing, history, filter, sorting, sessions, pairing, settings,
+IDS alerts, backend suggestions and the same-network check) against
 30 real snapshots from the Python backend. `test/widget` checks screens (packet details, heatmap,
 top talkers sorting, setup choice, themes). GitHub Actions runs them on every push (`.github/workflows/ci.yml`).
 
 ## Folder map
 
     lib/models     data and pure logic (no Flutter): history, filter, sessions, pairing, settings
-    lib/services   Firebase, WebSocket, health check, sessions, IP lookup, GPS, the shared TrafficController
+    lib/services   Firebase, WebSocket, health check, sessions, IP lookup, GPS, backend directory, the shared TrafficController
     lib/screens    one file per page
     lib/widgets    charts, tables, sheets and dialogs used by the pages
     lib/utils      formatting, colours, device types, layout

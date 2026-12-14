@@ -72,7 +72,7 @@ Use NetGuard only on networks you own or have permission to monitor.
    **Scan QR**.
    The app checks the address with `/health` and connects. No `ipconfig`, no typing.
    No camera? Use the **Enter address** tab and type the address the backend printed.
-4. If the laptop's address changes (another network), open Settings -> **Pair again**.
+4. If the laptop's address changes (another network), open Settings -> **Find backends**.
 
 ## Setup 3: laptop backend + app in the browser
 
@@ -123,7 +123,7 @@ so without root the dashboard may stay empty; then use setup 2.
 |---|---|---|
 | `No capture source works` | not Administrator/root, or no Npcap | run PowerShell as Administrator; install Npcap |
 | `only one usage of each socket address` | an older backend still holds port 8765 | `netstat -ano \| findstr 8765`, then `taskkill /PID <pid> /F` |
-| App: "Connection refused" | backend not running, wrong address | start the backend; Pair again |
+| App: "Connection refused" | backend not running, wrong address | start the backend; Settings > Find backends |
 | App: "No answer after 6 seconds" | different network or firewall | same Wi-Fi or hotspot; the start script adds the firewall rule |
 | App: "refused your login token (401)" | backend started for another Firebase project | the scripts use `netguard-a991d`; check `--project-id` |
 | Only one device in the charts | normal Wi-Fi only shows the laptop | use the laptop hotspot (see top of this page) |

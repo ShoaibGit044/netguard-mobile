@@ -11,7 +11,7 @@ topology map. Firebase handles login, the Owner role and saved sessions.
     backend/      Python FastAPI + scapy                       backend/README.md
     firebase/     Firestore rules, indexes, rules tests        docs/firebase_setup.md
     scripts/      start scripts for the three setups           docs/setups.md
-    docs/         setups, API contract, Firebase, test plan, setup log
+    docs/         setups, API contract, Firebase, test plan, SRDS, final report, viva guide
     .github/      CI pipeline (tests and builds on every push)
 
 ## Three ways to run it (docs/setups.md)
