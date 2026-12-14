@@ -19,10 +19,14 @@ topology map. Firebase handles login, the Owner role and saved sessions.
 | Setup | Backend | App | Start |
 |---|---|---|---|
 | This phone (rooted) | Termux on the phone | same phone | `bash scripts/start_termux.sh` |
-| Laptop over Wi-Fi | laptop | phone, paired by QR code | `.\scripts\start_laptop_wifi.ps1 -Venv <venv>` |
-| Laptop browser | laptop | Chrome on the laptop | `.\scripts\start_laptop_browser.ps1 -Venv <venv>` |
+| Laptop over Wi-Fi | laptop | phone, paired by QR code | `.\scripts\start_laptop_wifi.ps1 -Venv .venv` |
+| Laptop browser | laptop | Chrome on the laptop | `.\scripts\start_laptop_browser.ps1 -Venv .venv` |
 
-Real traffic of this laptop (Npcap installed): `cd backend && python main.py --auth none`.
+Run the start scripts from the project folder (where `scripts` and `.venv` are), not from `backend`. The browser
+setup needs `flutter build web` in `app` first. If PowerShell says a script "is not digitally signed", run
+`Get-ChildItem scripts -File | Unblock-File` once (details in docs/setups.md).
+
+Real traffic of this laptop (Npcap installed): `cd backend && ..\.venv\Scripts\python.exe main.py --auth none`.
 The laptop then shows on the topology map as "This computer".
 
 Real or fake traffic can be switched in the app: Home, "Traffic source", **Real traffic** or **Fake (test)**.

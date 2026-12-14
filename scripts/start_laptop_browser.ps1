@@ -1,7 +1,7 @@
 # SETUP 3: backend and app both on this laptop; the app runs in Chrome.
 # Build the web app once (in app):  flutter build web
 # Then, in an Administrator PowerShell:
-#   .\scripts\start_laptop_browser.ps1 -Venv E:\mobileapplicationdevelopment\venv
+#   .\scripts\start_laptop_browser.ps1 -Venv .venv      (run in the project folder)
 # Options: -Simulate   -NoAuth   -Iface "<name>"
 param([string]$Venv = "", [switch]$Simulate, [switch]$NoAuth, [string]$Iface = "", [int]$Port = 8765)
 . (Join-Path $PSScriptRoot "common.ps1")

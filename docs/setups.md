@@ -24,17 +24,25 @@ Use NetGuard only on networks you own or have permission to monitor.
 
 ## One-time preparation (laptop)
 
-1. Install Python 3.11+ and create the virtual environment once (example path on E:):
+1. Install Python 3.11+ and create the virtual environment once, inside the project folder
+   (`E:\mobileapplicationdevelopment\project\NetGuard_Project\netguard_code\netguard`):
 
-       python -m venv E:\mobileapplicationdevelopment\venv
-       E:\mobileapplicationdevelopment\venv\Scripts\Activate.ps1
-       pip install -r backend\requirements.txt
+       python -m venv .venv
+       .venv\Scripts\python.exe -m pip install -r backend\requirements.txt -r backend\requirements-ids.txt
+
+   `requirements-ids.txt` adds the optional IDS engines (yara-x, scikit-learn, PyOD); the backend also runs without them.
+   If the project folder is moved or renamed, create `.venv` again: its activate script stores the folder path.
 
 2. Windows only: install **Npcap** (https://npcap.com). It is already there if you installed Nmap/Wireshark.
    Check: `Get-Service npcap` shows `Running`.
 3. PowerShell may block scripts the first time. Allow scripts for your user once:
 
        Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+
+   If it still says a script "is not digitally signed", the files carry Windows' "downloaded from the
+   internet" mark (for example after unpacking a zip). Remove the mark once, in the project folder:
+
+       Get-ChildItem scripts -File | Unblock-File
 
 4. Choose the network card if the laptop has both Ethernet and Wi-Fi:
 
@@ -45,9 +53,9 @@ Use NetGuard only on networks you own or have permission to monitor.
 
 ## Setup 2: laptop backend + phone app (main demo)
 
-1. Open **PowerShell as Administrator** in the project folder and run
+1. Open **PowerShell as Administrator** in the project folder (`...\netguard`, not `backend`) and run
 
-       .\scripts\start_laptop_wifi.ps1 -Venv E:\mobileapplicationdevelopment\venv
+       .\scripts\start_laptop_wifi.ps1 -Venv .venv
 
    - It checks Administrator rights and Npcap, adds the firewall rule for port 8765 once,
      and starts the backend with real capture and the Firebase login check.
@@ -68,7 +76,7 @@ Use NetGuard only on networks you own or have permission to monitor.
 
 2. In PowerShell as Administrator:
 
-       .\scripts\start_laptop_browser.ps1 -Venv E:\mobileapplicationdevelopment\venv
+       .\scripts\start_laptop_browser.ps1 -Venv .venv
 
    The backend listens only on `127.0.0.1` (nothing else can connect), serves the app, and opens
    **http://localhost:8765** in Chrome. Use `localhost`, not `127.0.0.1`: Firebase login allows `localhost`.

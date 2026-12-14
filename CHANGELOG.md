@@ -1,6 +1,8 @@
 # Changelog
 
-## 2.1.0 (12 December 2026)
+## 2.2.0 (12 December 2026)
+
+App version `2.2.0+3` (`app/pubspec.yaml`); the APK and the web app show 2.2.0.
 
 **Folders**
 - The Flutter app folder is now `app/`. On this laptop the project moved to

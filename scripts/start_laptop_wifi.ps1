@@ -1,6 +1,6 @@
 # SETUP 2: backend on this laptop, app on the phone (same Wi-Fi or this laptop's hotspot).
 # Run in an Administrator PowerShell:
-#   .\scripts\start_laptop_wifi.ps1 -Venv E:\mobileapplicationdevelopment\venv
+#   .\scripts\start_laptop_wifi.ps1 -Venv .venv      (run in the project folder)
 # Options: -Simulate (fake traffic)   -NoAuth (skip the Firebase login check, testing only)   -Iface "<name>"
 param([string]$Venv = "", [switch]$Simulate, [switch]$NoAuth, [string]$Iface = "", [int]$Port = 8765)
 . (Join-Path $PSScriptRoot "common.ps1")

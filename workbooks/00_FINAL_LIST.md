@@ -10,17 +10,18 @@ Termux (setup 1) was **not** tested, as the project instructions say.
 
 | # | Module | Command | Result |
 |---|---|---|---|
-| 1 | Backend unit + API + live server | `cd backend; ..\.venv\Scripts\python -m pytest -q` | ✅ **87 / 87 passed** (79 on 2026-12-06, 8 added 2026-12-11) |
+| 1 | Backend unit + API + live server | `cd backend; ..\.venv\Scripts\python -m pytest -q` | ✅ **87 / 87 passed** on 2026-12-11 (older run; now 146, see row 14) |
 | 2 | Backend live smoke: `/health`, `/pair.json`, `/ws` | simulator, auth none | ✅ hello + snapshots (≈50 packets, 10 endpoints each) |
 | 3 | WebSocket commands live | ping, set_interval 2, set_interval 99, set_filter DNS, set_capture off/on, clear_filter | ✅ all replies as in `docs/api_contract.md`; DNS filter → only DNS counted |
 | 4 | Capture cards | `main.py --list-ifaces` | ✅ default `Wi-Fi Intel AX200 192.168.0.100` |
 | 5 | Flutter static analysis | `flutter analyze` | ✅ **No issues found** (after fixing 11 lint warnings) |
-| 6 | Flutter unit + widget tests | `flutter test` | ✅ **46 / 46 passed** (3 added 2026-12-11; 3 failed at first and were fixed, see C; 7 new tests for the layout rules) |
-| 7 | Firestore security rules (emulator) | `cd firebase/tests; npm install; npm test` | ✅ **19 / 19 passed** |
+| 6 | Flutter unit + widget tests | `flutter test` | ✅ **46 / 46 passed** on 2026-12-11 (older run; now 63, see row 15; 3 added 2026-12-11; 3 failed at first and were fixed, see C; 7 new tests for the layout rules) |
+| 7 | Firestore security rules (emulator) | `cd firebase/tests; npm install; npm test` | ✅ **19 / 19 passed** (older run; now 21, see row 16) |
 | 8 | Web release build | `flutter build web --release` | ✅ built `app/build/web` |
 | 9 | Setup 3 in the browser | backend `--web-dir`, open `localhost:8765` | ✅ app loads, Firebase starts, login + register screens, form validation messages |
 | 10 | Android debug APK | `flutter build apk --debug` | ✅ built `app/build/app/outputs/flutter-apk/app-debug.apk` (debug build; first build ~18 min, rebuilt 2026-12-06 with the desktop/topology layout in 59 s; needs the TEMP fix in section D). Gradle prints a notice that some plugins should move to built-in Kotlin: informational, from the plugins, not this app |
 | 10b | Android release APK (2026-12-11) | `flutter build apk --release` | ✅ built `app/build/app/outputs/flutter-apk/app-release.apk` (72.3 MB, with the real/fake toggle). The old debug APKs were moved to the Recycle Bin |
+| 10c | Android release APK + web app, version **2.2.0 (build 3)** (2026-12-14) | `flutter build apk --release`, `flutter build web --release` | ✅ APK 72.4 MB at `app/build/app/outputs/flutter-apk/app-release.apk` (versionName 2.2.0, versionCode 3); web build in `app/build/web`; analyze clean, 63 / 63 tests |
 | 11 | Screens after login, signed in by you, desktop 1920×910 and phone 375×812 | Home, Throughput, Protocols, Talkers, Packets, Heatmap, Topology, Settings | ✅ all render and update live |
 | 12 | Save session → Saved sessions list → session details | Firestore, signed in | ❌ at first `permission-denied`; ✅ **works after deploying the repository rules** (2026-12-06): session "Session 6 Dec 19:35" saved (13 s, 382.3 KB, 719 packets, 10 devices) |
 | 14 | **IDS (2026-12-12)** backend tests | `cd backend; ..\.venv\Scripts\python -m pytest -q -p no:cacheprovider` | ✅ **146 / 146 passed** (59 new IDS tests + live-server checks), 1 old Starlette warning |

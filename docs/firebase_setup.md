@@ -3,7 +3,7 @@
 The project `netguard-a991d` (Spark, free plan) is already set up: Email/Password sign-in, Firestore in
 `asia-south1`, and an account with `role: owner`. The current `firestore.rules` were deployed on
 2026-12-06; before that the live rules were older and refused "Save session" with `permission-denied`.
-Version 2.1 (IDS) changed the rules again; **they were deployed on 2026-12-12** (see below).
+Version 2.2 (IDS) changed the rules again; **they were deployed on 2026-12-12** (see below).
 Deploy again after every change to the rules file (step 1 below). This page lists what each part is for,
 what changed in version 2, and how to check that everything still works.
 
@@ -20,7 +20,7 @@ Raw snapshots are no longer written to Firestore (the old `traffic_snapshots` co
 "Save snapshots" switch are gone). Sessions store a short summary instead: far fewer writes on the free plan,
 and no packet contents in the cloud.
 
-## Things to do after updating to version 2.1 (intrusion detection)
+## Things to do after updating to version 2.2 (intrusion detection)
 
 Only the Firestore rules changed. Saved sessions may now carry two IDS numbers, `alertCount` and
 `highAlertCount` (never the alerts themselves). The rules accept them only both together, as whole numbers
