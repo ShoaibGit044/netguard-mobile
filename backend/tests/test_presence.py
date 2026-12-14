@@ -403,6 +403,19 @@ def test_tunnel_reads_the_address_from_cloudflared():
     assert events[0] == ("https://red-fox-hill.trycloudflare.com", None)
 
 
+def test_tunnel_says_why_cloudflared_stopped():
+    events = []
+    process = FakeProcess(["2026-12-14T10:46:01Z INF Requesting new quick Tunnel on trycloudflare.com...\n",
+                           "2026-12-14T10:46:02Z ERR Error unmarshaling QuickTunnel response: "
+                           "error code: 1015\n"], code=1)
+    t = Tunnel(8765, lambda url, err: events.append((url, err)), binary="cloudflared",
+               popen=lambda *a, **k: process, url_timeout=30)
+    t._process = process
+    t._read_output(process)
+    assert events == [(None, "cloudflared stopped (exit code 1): Error unmarshaling QuickTunnel "
+                             "response: error code: 1015")]
+
+
 def test_tunnel_without_cloudflared(monkeypatch):
     import tunnel as tunnel_module
     monkeypatch.setattr(tunnel_module, "find_cloudflared", lambda: None)

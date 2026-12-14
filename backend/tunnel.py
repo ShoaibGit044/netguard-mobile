@@ -33,6 +33,16 @@ def find_cloudflared() -> Optional[str]:
     return None
 
 
+def short_reason(line: str, limit: int = 160) -> str:
+    """cloudflared's log line without the time and level in front, e.g.
+    '2026-12-14T10:46:02Z ERR Error unmarshaling QuickTunnel response: ...' ->
+    'Error unmarshaling QuickTunnel response: ...'."""
+    parts = line.split(" ", 2)
+    if len(parts) == 3 and parts[1] in ("ERR", "INF", "WRN", "DBG"):
+        line = parts[2]
+    return line[:limit]
+
+
 class Tunnel:
     """One cloudflared process. on_change(url_or_None, error_or_None) is called from a
     background thread when the address is known, or when the tunnel stops or fails."""
@@ -82,7 +92,10 @@ class Tunnel:
     def _read_output(self, process) -> None:
         """cloudflared writes its log, with the address, to stderr."""
         found = None
+        last_error = None
         for line in process.stderr:
+            if " ERR " in line or "error" in line.lower():
+                last_error = line.strip()           # shown if cloudflared stops
             match = URL_PATTERN.search(line)
             if match and found is None:
                 found = match.group(0)
@@ -97,6 +110,8 @@ class Tunnel:
         if still_ours:
             self.url = None
             self.error = f"cloudflared stopped (exit code {process.returncode})"
+            if last_error:
+                self.error += ": " + short_reason(last_error)
             self.on_change(None, self.error)
 
     def _check_url(self, process) -> None:

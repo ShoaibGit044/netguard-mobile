@@ -28,6 +28,7 @@ class _PairScreenState extends State<PairScreen> {
   String? message;
   bool lastFailed = false;
   PairingCode? lastCode; // kept so "Save anyway" can use it
+  bool lastSecure = false;
 
   // Tries every address of [code]; saves the first that answers.
   Future<void> connect(PairingCode code, {bool secure = false}) async {
@@ -37,6 +38,7 @@ class _PairScreenState extends State<PairScreen> {
       message = 'Checking ${code.host}:${code.port} ...';
       lastFailed = false;
       lastCode = code;
+      lastSecure = secure;
     });
 
     String? token;
@@ -115,6 +117,7 @@ class _PairScreenState extends State<PairScreen> {
       remotePort: code.port,
       remoteName: code.name,
       remoteAltHosts: code.altHosts,
+      useSecureTunnel: lastSecure,
     ));
     if (mounted) context.go('/');
   }
@@ -145,7 +148,7 @@ class _PairScreenState extends State<PairScreen> {
                 physics: const NeverScrollableScrollPhysics(), // swiping would fight the camera view
                 children: [
                   SuggestedBackends(setup: setup, enabled: !busy, onConnect: connectRoute),
-                  if (canScan) _ScanTab(enabled: !busy, onCode: connect),
+                  if (canScan) _ScanTab(tabIndex: 1, enabled: !busy, onCode: connect),
                   _ManualTab(enabled: !busy, onSubmit: connect),
                 ],
               ),
@@ -193,23 +196,98 @@ class _StatusBanner extends StatelessWidget {
 }
 
 class _ScanTab extends StatefulWidget {
+  final int tabIndex;
   final bool enabled;
   final Future<void> Function(PairingCode code) onCode;
 
-  const _ScanTab({required this.enabled, required this.onCode});
+  const _ScanTab({required this.tabIndex, required this.enabled, required this.onCode});
 
   @override
   State<_ScanTab> createState() => _ScanTabState();
 }
 
-class _ScanTabState extends State<_ScanTab> {
-  final MobileScannerController controller = MobileScannerController(formats: [BarcodeFormat.qrCode]);
+// The camera runs only while this tab is the chosen one. Before 2.3.1 it started as soon
+// as the page was built, which also happens for a moment when the view slides past it
+// (Suggested -> Enter address). That left a camera permission request open, and the next
+// start failed with "genericError".
+class _ScanTabState extends State<_ScanTab> with WidgetsBindingObserver {
+  final MobileScannerController controller =
+      MobileScannerController(formats: [BarcodeFormat.qrCode], autoStart: false);
+  TabController? tabs;
+  bool starting = false;
   String? wrongCode;
+
+  bool get chosen => tabs != null && tabs!.index == widget.tabIndex && !tabs!.indexIsChanging;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    TabController? now = DefaultTabController.maybeOf(context);
+    if (now != tabs) {
+      tabs?.removeListener(tabChanged);
+      tabs = now;
+      tabs?.addListener(tabChanged);
+      tabChanged();
+    }
+  }
+
+  void tabChanged() {
+    if (chosen) {
+      startCamera();
+    } else if (controller.value.isRunning) {
+      controller.stop();
+    }
+  }
+
+  Future<void> startCamera() async {
+    if (starting || !mounted || !chosen) return;
+    starting = true;
+    try {
+      await controller.start(); // asks for the camera permission the first time
+    } catch (_) {
+      // the error is in controller.value and shown by errorBuilder
+    } finally {
+      starting = false;
+    }
+  }
+
+  // Back from Android settings (camera allowed there) or from another app: try again.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!controller.value.hasCameraPermission && state != AppLifecycleState.resumed) return;
+    if (state == AppLifecycleState.resumed) {
+      startCamera();
+    } else if (state == AppLifecycleState.inactive && controller.value.isRunning) {
+      controller.stop();
+    }
+  }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    tabs?.removeListener(tabChanged);
     controller.dispose();
     super.dispose();
+  }
+
+  String errorText(MobileScannerException error) {
+    switch (error.errorCode) {
+      case MobileScannerErrorCode.permissionDenied:
+        return 'Camera access is off. Allow it in Android settings > Apps > NetGuard > Permissions, '
+            'or use "Enter address".';
+      case MobileScannerErrorCode.unsupported:
+        return 'This phone has no camera NetGuard can use. Use "Enter address".';
+      default:
+        String detail = error.errorDetails?.message ?? error.errorCode.name;
+        return 'The camera could not start ($detail).\n'
+            'Close other apps that use the camera and try again, or use "Enter address".';
+    }
   }
 
   void onDetect(BarcodeCapture capture) {
@@ -238,10 +316,17 @@ class _ScanTabState extends State<_ScanTab> {
           errorBuilder: (context, error, child) => Center(
             child: Padding(
               padding: const EdgeInsets.all(24),
-              child: Text(
-                'The camera could not start (${error.errorCode.name}).\n'
-                'Allow camera access in Android settings, or use "Enter address".',
-                textAlign: TextAlign.center,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(errorText(error), textAlign: TextAlign.center),
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: startCamera,
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('Try again'),
+                  ),
+                ],
               ),
             ),
           ),
@@ -310,11 +395,16 @@ class _ManualTabState extends State<_ManualTab> {
     super.dispose();
   }
 
+  // A laptop address (192.168.1.6) is always plain ws://. Before 2.3.1 the switch could stay
+  // on for it, so the app spoke https to the backend ("Invalid HTTP request received").
+  bool get networkAddress => isNetworkAddress(hostController.text);
+  bool get useSecure => secure && !networkAddress;
+
   void submit() {
     if (!(formKey.currentState?.validate() ?? false)) return;
     String portText = portController.text.trim();
-    int port = portText.isEmpty ? (secure ? 443 : AppSettings.defaultPort) : int.parse(portText);
-    widget.onSubmit(PairingCode(host: hostController.text.trim(), port: port, name: ''), secure: secure);
+    int port = portText.isEmpty ? (useSecure ? 443 : AppSettings.defaultPort) : int.parse(portText);
+    widget.onSubmit(PairingCode(host: hostController.text.trim(), port: port, name: ''), secure: useSecure);
   }
 
   @override
@@ -338,6 +428,7 @@ class _ManualTabState extends State<_ManualTab> {
             keyboardType: TextInputType.url,
             autocorrect: false,
             validator: validateHost,
+            onChanged: (_) => setState(() {}), // the switch below depends on it
             textInputAction: TextInputAction.next,
           ),
           const SizedBox(height: 12),
@@ -345,19 +436,21 @@ class _ManualTabState extends State<_ManualTab> {
             controller: portController,
             decoration: InputDecoration(
               labelText: 'Port',
-              hintText: secure ? 'empty for a tunnel' : '8765',
+              hintText: useSecure ? 'empty for a tunnel' : '8765',
               prefixIcon: const Icon(Icons.numbers),
             ),
             keyboardType: TextInputType.number,
-            validator: (value) => validatePort(value, allowEmpty: secure),
+            validator: (value) => validatePort(value, allowEmpty: useSecure),
             onFieldSubmitted: (_) => submit(),
           ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Secure tunnel (wss://)'),
-            subtitle: const Text('Only when the backend is reached through a tunnel address'),
-            value: secure,
-            onChanged: (value) => setState(() => secure = value),
+            subtitle: Text(networkAddress
+                ? 'Off for a laptop address like 192.168.1.6'
+                : 'Only for a tunnel address such as blue-cat.trycloudflare.com'),
+            value: useSecure,
+            onChanged: networkAddress ? null : (value) => setState(() => secure = value),
           ),
           const SizedBox(height: 8),
           FilledButton.icon(

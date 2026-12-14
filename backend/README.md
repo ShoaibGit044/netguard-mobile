@@ -9,7 +9,7 @@ How to run it for each setup: `../docs/setups.md` (start scripts in `../scripts/
     python main.py --source simulate --auth none          # fake traffic, for tests only
     python main.py --list-ifaces                          # network cards scapy can capture
     python main.py --ids off                              # without intrusion detection
-    python -m pytest -q                                   # 175 tests (3 more run only in the emulators)
+    python -m pytest -q                                   # 177 tests (3 more run only in the emulators)
 
 Login and tunnel (version 2.3, `../docs/backend_discovery.md`): the backend asks for the NetGuard email and
 password at start and saves where it can be reached under that account. `--account none` skips the login

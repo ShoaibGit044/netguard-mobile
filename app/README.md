@@ -1,6 +1,6 @@
 # NetGuard app (Flutter)
 
-Android and web app that shows the backend's live traffic and intrusion alerts. Version 2.3.0 (build 4).
+Android and web app that shows the backend's live traffic and intrusion alerts. Version 2.3.1 (build 5).
 
 `lib/firebase_options.dart` and the `android/` and `web/` folders are not in the zip on purpose: they are
 made on your machine. Copy `lib/`, `test/`, `assets/`, `pubspec.yaml` and `analysis_options.yaml` over an
@@ -67,7 +67,7 @@ Run: `flutter run` (phone) or `flutter run -d chrome` (browser). Release APK: `f
     flutter test                     # unit + widget tests
     flutter analyze
 
-78 tests (2026-12-14). `test/unit` checks the logic (parsing, history, filter, sorting, sessions, pairing, settings,
+79 tests (2026-12-14). `test/unit` checks the logic (parsing, history, filter, sorting, sessions, pairing, settings,
 IDS alerts, backend suggestions and the same-network check) against
 30 real snapshots from the Python backend. `test/widget` checks screens (packet details, heatmap,
 top talkers sorting, setup choice, themes). GitHub Actions runs them on every push (`.github/workflows/ci.yml`).

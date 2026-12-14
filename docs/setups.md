@@ -138,4 +138,8 @@ so without root the dashboard may stay empty; then use setup 2.
 | Tunnel suggested but "No answer" | this network's DNS does not find new `trycloudflare.com` names yet | wait a minute; or use mobile data, or Android Settings > Private DNS = `dns.google` |
 | Backend: "Tunnel: cloudflared stopped (exit code 1)" | Cloudflare refused a new quick tunnel (too many starts), or no internet | wait a few minutes, then type `tunnel on` |
 | App: "local network switched off (403)" | someone typed `local off` | `local on` in the backend window, or use the tunnel |
-| Scan QR: "The camera could not start" | camera permission was refused once | Android Settings > Apps > NetGuard > Permissions > Camera > Allow |
+| Scan QR: "Camera access is off" | camera permission was refused once | Android Settings > Apps > NetGuard > Permissions > Camera > Allow, then come back (it starts again by itself) |
+| Scan QR: "The camera could not start (genericError)" | app 2.3.0: a camera start was cut off when the view slid past Scan QR | install app 2.3.1; in 2.3.1 press **Try again**, or close other apps that use the camera |
+| Enter address: no answer, backend prints "Invalid HTTP request received" | Secure tunnel was on for a laptop address (app 2.3.0) | turn Secure tunnel off for an IP address (2.3.1 does it by itself) |
+| Address 192.168.56.x does not answer | that is VirtualBox's card inside the laptop, not the Wi-Fi | use the Wi-Fi address from "Phone pairing: address ..." (2.3.1 no longer lists it) |
+| "Tunnel: cloudflared stopped (exit code 1): ..." | Cloudflare refused or the internet dropped for a moment | wait a minute and type `tunnel on` |

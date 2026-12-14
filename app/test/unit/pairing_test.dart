@@ -43,6 +43,14 @@ void main() {
     });
   });
 
+  test('a laptop address never uses the secure tunnel', () {
+    // found on a real phone: 192.168.56.1 with "Secure tunnel" on made the app speak https
+    expect(isNetworkAddress('192.168.1.6'), isTrue);
+    expect(isNetworkAddress(' 10.0.0.2 '), isTrue);
+    expect(isNetworkAddress('localhost'), isTrue);
+    expect(isNetworkAddress('blue-cat.trycloudflare.com'), isFalse);
+  });
+
   group('form checks', () {
     test('host', () {
       expect(validateHost('192.168.0.104'), isNull);

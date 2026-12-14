@@ -27,15 +27,15 @@ WebSocket.
 | `auth.py` | 120 | Firebase ID-token check: `firebase-admin`, `google-auth` or `none`; `OwnerOnlyVerifier` (2.3) |
 | `cloud_account.py` | 235 | 2.3: email + password login or sign-up (Firebase REST), token refresh, Firestore writes as that user |
 | `presence.py` | 289 | 2.3: the backend's Firestore record, heartbeat, Local network / Tunnel switches, terminal commands |
-| `tunnel.py` | 121 | 2.3: starts and stops `cloudflared`, reads the quick-tunnel address |
-| `netinfo.py`, `pairing_page.py` | 87 + 37 | the laptop's LAN addresses, the QR pairing page |
+| `tunnel.py` | 136 | 2.3: starts and stops `cloudflared`, reads the quick-tunnel address; 2.3.1: prints cloudflared's last error when it stops |
+| `netinfo.py`, `pairing_page.py` | 150 + 37 | the laptop's LAN addresses (2.3.1: without virtual machine cards such as VirtualBox's 192.168.56.1), the QR pairing page |
 | `ids/__init__.py` | 180 | `IdsEngine`: the three IDS layers and the last 100 alerts (Part 10) |
 | `ids/rules_engine.py` | 262 | IDS layer 1: header rules |
 | `ids/signature_scanner.py` | 298 | IDS layer 2: payload signatures (yara-x / yara / re) |
 | `ids/anomaly.py` | 293 | IDS layer 3: anomaly score (PyOD / scikit-learn / z-score) |
 | `rules/default_signatures.json` | 69 | the built-in signatures |
 | `requirements-ids.txt` | | optional IDS engines (not needed to run) |
-| `tests/` | 16 files | **175 pytest tests** (+3 that need the Firebase emulators) |
+| `tests/` | 16 files | **177 pytest tests** (+3 that need the Firebase emulators) |
 
 ---
 
@@ -223,7 +223,7 @@ Start scripts: `scripts/start_laptop_wifi.ps1` (setup 2), `scripts/start_laptop_
 
 ---
 
-## Part 9 — Tests (`backend/tests`, 175 passing on 2026-12-14)
+## Part 9 — Tests (`backend/tests`, 177 passing on 2026-12-14)
 
 | File | What it proves |
 |---|---|

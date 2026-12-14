@@ -8,6 +8,11 @@ import socket
 from typing import List, Optional
 from urllib.parse import quote, urlencode
 
+# Network cards that only exist inside this computer (virtual machines, WSL, Docker).
+# A phone can never reach their addresses, e.g. VirtualBox's 192.168.56.1.
+# Not "virtual" on its own: Windows' hotspot runs on the "Wi-Fi Direct Virtual Adapter".
+VIRTUAL_CARD_WORDS = ("virtualbox", "vmware", "host-only", "hyper-v", "vethernet", "wsl", "docker")
+
 PAIRING_SCHEME = "netguard://pair"
 PAIRING_VERSION = 1
 
@@ -38,16 +43,29 @@ def primary_ipv4() -> Optional[str]:
         sock.close()
 
 
-def lan_ipv4_addresses() -> List[str]:
-    """Every usable IPv4 address of this computer, the default-route one first."""
+def virtual_card_ips(table=None) -> set:
+    """Addresses of the virtual machine cards (see VIRTUAL_CARD_WORDS)."""
+    rows = interface_table() if table is None else table
+    found = set()
+    for row in rows:
+        text = f"{row.get('name', '')} {row.get('description', '')}".lower()
+        if row.get("ip") and any(word in text for word in VIRTUAL_CARD_WORDS):
+            found.add(row["ip"])
+    return found
+
+
+def lan_ipv4_addresses(virtual=None) -> List[str]:
+    """Every IPv4 address of this computer that a phone could reach, the default-route
+    one first. Virtual machine cards are left out (the default-route card never is)."""
     found: List[str] = []
     first = primary_ipv4()
     if first:
         found.append(first)
+    skip = virtual_card_ips() if virtual is None else virtual
     try:
         for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
             ip = info[4][0]
-            if _usable(ip) and ip not in found:
+            if _usable(ip) and ip not in found and ip not in skip:
                 found.append(ip)
     except OSError:
         pass

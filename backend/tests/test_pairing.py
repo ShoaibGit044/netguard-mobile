@@ -38,7 +38,25 @@ def test_lan_addresses_put_the_default_route_first(monkeypatch):
     monkeypatch.setattr(netinfo.socket, "getaddrinfo",
                         lambda *a: [(0, 0, 0, "", ("192.168.137.1", 0)), (0, 0, 0, "", ("192.168.0.104", 0)),
                                     (0, 0, 0, "", ("127.0.0.1", 0))])
-    assert netinfo.lan_ipv4_addresses() == ["192.168.0.104", "192.168.137.1"]
+    assert netinfo.lan_ipv4_addresses(virtual=set()) == ["192.168.0.104", "192.168.137.1"]
+
+
+def test_virtual_machine_cards_are_left_out(monkeypatch):
+    # found on a real laptop: VirtualBox's 192.168.56.1 was offered to the phone, which can
+    # never reach it. The hotspot card (Wi-Fi Direct *Virtual* Adapter) must stay.
+    table = [
+        {"name": "Wi-Fi", "description": "Intel(R) Wi-Fi 6 AX200 160MHz", "ip": "192.168.1.6"},
+        {"name": "Ethernet 3", "description": "VirtualBox Host-Only Ethernet Adapter", "ip": "192.168.56.1"},
+        {"name": "vEthernet (WSL)", "description": "Hyper-V Virtual Ethernet Adapter", "ip": "172.25.80.1"},
+        {"name": "Local Area Connection* 2", "description": "Microsoft Wi-Fi Direct Virtual Adapter #2",
+         "ip": "192.168.137.1"},
+    ]
+    assert netinfo.virtual_card_ips(table) == {"192.168.56.1", "172.25.80.1"}
+    monkeypatch.setattr(netinfo, "primary_ipv4", lambda: "192.168.1.6")
+    monkeypatch.setattr(netinfo, "interface_table", lambda: table)
+    monkeypatch.setattr(netinfo.socket, "getaddrinfo",
+                        lambda *a: [(0, 0, 0, "", (row["ip"], 0)) for row in table])
+    assert netinfo.lan_ipv4_addresses() == ["192.168.1.6", "192.168.137.1"]
 
 
 def _client(**config):

@@ -39,6 +39,7 @@ Termux (setup 1) was **not** tested, as the project instructions say.
 | 25 | 2.3 DNS on the university Wi-Fi | `Resolve-DnsName`, DNS over HTTPS | public DNS knows a new tunnel name ≈18 s after start; this Wi-Fi's DNS (192.168.1.1) still did not after 80 s → use mobile data or Android Private DNS (`docs/setups.md`) |
 | 26 | 2.3 diagrams | all 33 Mermaid blocks of workbooks 4 and 5 rendered with mermaid 11 | ✅ no errors (new: workbook 5 Part 7, workbook 4 sequence 6.10 and the `BACKENDS` table) |
 | 27 | **2.3.1 (2026-12-14)** sign-up in the backend window | backend pytest; emulator test; rules tests | ✅ backend **175 passed** (4 new); emulators **3 / 3** (new: a real sign-up whose profile passes the real rules, same email twice refused, no second profile write); rules **28 / 28** (2 new: Firebase time for createdAt, no overwrite of a profile). Rules unchanged, nothing to deploy |
+| 28 | **2.3.1** fixes from the phone test | backend pytest; `flutter analyze`; `flutter test`; APK + web build | ✅ backend **177 passed** (2 new: virtual cards, cloudflared reason); ✅ analyze clean; ✅ **79 / 79** (1 new: secure switch); APK `2.3.1+5` |
 | 13 | Real / fake traffic toggle (2026-12-11) | backend `--auth none` (real), WebSocket `set_source` simulate → real | ✅ real shows `192.168.1.29 This computer (runs NetGuard)` + router + Google servers; fake shows made-up devices; back to real works; backend **87 / 87** tests, Flutter **46 / 46** tests, analyze clean |
 
 ### IDS: optional engines on this laptop (2026-12-12)
@@ -182,6 +183,17 @@ Still open for 2.3:
   (needs the paid Blaze plan), so the app now deletes expired records itself.
 * Manual tests M33 to M38 with the phone (needs your login, which only you type).
 * The final "401 through the tunnel" check (Cloudflare refused new quick tunnels after my test runs).
+## G7. Fixes from the first real phone test (2.3.1, 2026-12-14)
+
+| Problem seen on the phone | Cause | Fix |
+|---|---|---|
+| Scan QR: camera did not open (genericError) | the view slid past Scan QR, the camera started and was cut off, leaving a permission request open | camera runs only while Scan QR is chosen; Try again button; real reason shown (`pair_screen.dart`) |
+| 192.168.56.1 never answered | VirtualBox's card inside the laptop | backend leaves virtual machine cards out (`netinfo.virtual_card_ips`) |
+| "Invalid HTTP request received" | Secure tunnel on for an IP address, the app spoke https | switch locked off for an IP (`isNetworkAddress`) |
+| "cloudflared stopped (exit code 1)" with no reason | only the exit code was printed | last error line printed (`tunnel.short_reason`); a test tunnel from this laptop worked |
+
+Tests: backend 177, Flutter 79. App 2.3.1+5 APK rebuilt.
+
 ## G6. Backend sign-up (2.3.1, 2026-12-14)
 
 A new user could not start the backend without first registering in the app, and in setup 3 the app is

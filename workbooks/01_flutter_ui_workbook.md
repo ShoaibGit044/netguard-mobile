@@ -162,8 +162,8 @@ both laptop setups go to `/pair` (where the Suggested tab looks for the backend)
 | Tab | How |
 |---|---|
 | **Suggested** (2.3, `widgets/suggested_backends.dart`) | a live Firestore list of the backends running under this account (`BackendDirectory.watch`). `planSuggestions` picks the addresses for the setup (local ones only on the same network, then the tunnel); each is tried with `/health` (3 s). Exactly one backend answers → it connects by itself. Each card shows its routes with a spinner, a tick or a block icon, and notes such as "10.120.11.90 is on another network than this device". |
-| **Scan QR** | `MobileScanner` camera view inside a `Stack` with a frame overlay. The QR text `netguard://pair?v=1&h=…&p=…&n=…&alt=…` is parsed by `PairingCode.parse`. |
-| **Enter address** | a `Form` with host + port, validated by `validateHost` / `validatePort` (e.g. `300.1.1.1` → *Each part of an IP address is 0 to 255*). |
+| **Scan QR** | `MobileScanner` camera view inside a `Stack` with a frame overlay. The QR text `netguard://pair?v=1&h=…&p=…&n=…&alt=…` is parsed by `PairingCode.parse`. **2.3.1:** the camera (`autoStart: false`) starts only while this tab is the chosen one (`DefaultTabController` listener) and after the app comes back (`WidgetsBindingObserver`); the error view has a **Try again** button. Before, sliding past the tab started and cut off the camera, which gave *genericError*. |
+| **Enter address** | a `Form` with host + port, validated by `validateHost` / `validatePort` (e.g. `300.1.1.1` → *Each part of an IP address is 0 to 255*). **2.3.1:** the Secure tunnel switch is off and locked for an IP address or localhost (`isNetworkAddress`), so a laptop address is never tried with https. |
 
 Before saving, every candidate address (main + alternatives) is tried with `GET /health`; the first
 that answers wins. **Design idea: no typing of IP addresses, no `ipconfig`.**
@@ -376,7 +376,7 @@ NetGuard uses only Flutter's built-in tools — no Provider/Bloc:
 | `test/unit/ids_test.dart` | snapshots with and without `ids`, bad alert fields, `ids_capabilities`, alert list limits, red-ring rule |
 | `test/unit/backend_directory_test.dart` | same-network check, records older than 90 s, the order of addresses per setup, "This computer" merge, best route, `access` messages |
 | `test/widget/ids_widgets_test.dart` | Alerts page list, filter, details, empty states; Home IDS card learning / unusual / off / old backend / limited |
-| `flutter test` | all **78 tests pass** (2026-12-14; 63 on 2026-12-12, 46 on 2026-12-11, 43 on 2026-12-06) |
+| `flutter test` | all **79 tests pass** (2026-12-14, 2.3.1; 63 on 2026-12-12, 46 on 2026-12-11, 43 on 2026-12-06) |
 | `flutter build web --release` / `flutter build apk --release` | build checks (release APK 72.3 MB, 2026-12-11) |
 
 > **Final exercise.** Add a fourth `_Stat` card on Home showing the number of saved sessions. Which

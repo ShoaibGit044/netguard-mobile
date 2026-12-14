@@ -1,7 +1,7 @@
 name: netguard
 description: NetGuard Mobile - a real-time network traffic visualizer.
 publish_to: none
-version: 2.3.0+4
+version: 2.3.1+5
 
 environment:
   sdk: ">=3.4.0 <4.0.0"

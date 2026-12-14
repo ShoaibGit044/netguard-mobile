@@ -67,6 +67,13 @@ String? validateHost(String? value) {
   return null;
 }
 
+// True for an address on the network (an IP address or localhost). Those are always plain
+// ws://; only a tunnel name such as blue-cat.trycloudflare.com can use wss://.
+bool isNetworkAddress(String host) {
+  String text = host.trim().toLowerCase();
+  return text == 'localhost' || _ipv4.hasMatch(text);
+}
+
 // Empty is allowed when [allowEmpty] (a secure tunnel address has no port).
 String? validatePort(String? value, {bool allowEmpty = false}) {
   String text = (value ?? '').trim();

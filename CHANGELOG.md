@@ -1,6 +1,23 @@
 # Changelog
 
-## 2.3.1 (14 December 2026, backend only)
+## 2.3.1 (14 December 2026)
+
+App version `2.3.1+5`. Fixes found on a real phone:
+- **Scan QR: the camera did not open ("genericError").** Tapping from Suggested to Enter address slides
+  past the Scan QR page, which started the camera and its permission request for a moment and then closed
+  it; the next start failed. The camera now runs only while Scan QR is the chosen tab, stops when you
+  leave, starts again when you come back to the app, and the message has a **Try again** button and the
+  real reason.
+- **Enter address: Secure tunnel stayed on for a laptop address.** The app then spoke https to the
+  backend (the backend printed "Invalid HTTP request received"). The switch is now off and locked for an
+  IP address or localhost; it is only for a tunnel name. "Save anyway" keeps the switch's value.
+- **Backend: virtual machine cards are left out.** VirtualBox's 192.168.56.1 (also VMware, Hyper-V, WSL,
+  Docker) was shown and saved as a local address, but a phone can never reach it. The hotspot card
+  (Wi-Fi Direct Virtual Adapter) is kept.
+- **Backend: when cloudflared stops, its last error line is printed** instead of only the exit code.
+- Tests: backend 177 (+3 emulator), Flutter 79, rules 28.
+
+Backend sign-up:
 
 - **New users can create their account in the backend window.** At the login prompt, type `new` as the
   email: the backend asks for a name, an email and the password twice, creates the Firebase account
@@ -11,8 +28,7 @@
   not change: the existing `users/{uid}` create rule already demands role `user`, the token's email and
   Firebase time, so nothing new needs deploying.
 - If the profile write fails, the account still works; the app writes the profile on its first login.
-- Tests: backend 175 (+3 in the Firebase emulators, one of them a real sign-up), Flutter 78, Firestore rules 28.
-  The app (`2.3.0+4`) is unchanged.
+- The sign-up itself needs no new app: the account is a normal Firebase account.
 
 ## 2.3.0 (14 December 2026)
 
