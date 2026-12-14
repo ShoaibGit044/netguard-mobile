@@ -1093,6 +1093,8 @@ classDiagram
         +uid
         +email
         +sign_in(email, password) uid
+        +sign_up(email, password) uid
+        +create_profile(name)
         +id_token() str
         +set_doc(path, fields, server_time_fields)
         +delete_doc(path)
@@ -1197,6 +1199,8 @@ classDiagram
 ```mermaid
 flowchart TD
     S1(["start script"]) --> S2["ask email and password"]
+    S2 -- "email = new" --> SN["name, email, password twice:<br/>create the account and users/uid profile"]
+    SN --> S3
     S2 --> S3{"login OK?<br/>(3 tries)"}
     S3 -- no --> S4(["stop: login failed"])
     S3 -- yes --> S5["start the server<br/>local network on if not 127.0.0.1"]

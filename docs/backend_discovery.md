@@ -8,6 +8,9 @@ backend tells Firebase where it can be reached, and the app reads that and sugge
 1. **The backend logs in.** At start it asks for the NetGuard email and password (the same account as in
    the app). It uses the Firebase REST login, so no service-account key is needed and the Firestore rules
    still apply: the backend can only write under its own user.
+   **No account yet?** Type `new` as the email. The backend asks for a name, an email and the password
+   twice, creates the account (the same kind the app's Register screen makes), writes the profile
+   `users/{uid}` with role `user`, and logs in with it. Use the same email and password in the app (2.3.1).
 2. **It saves where it can be reached**, while it runs:
 
        users/{uid}/backends/{backendId}

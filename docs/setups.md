@@ -57,7 +57,8 @@ Use NetGuard only on networks you own or have permission to monitor.
 
        .\scripts\start_laptop_wifi.ps1 -Venv .venv
 
-   - **Version 2.3:** it asks for your NetGuard email and password (the same as in the app). Then the
+   - **Version 2.3:** it asks for your NetGuard email and password (the same as in the app; no account
+     yet? type `new` as the email and create it here). Then the
      backend saves where it can be reached in your account and starts the Cloudflare tunnel
      (`-NoTunnel` to skip it). Type `help` in this window for `status`, `local on|off`, `tunnel on|off`.
 
@@ -85,7 +86,8 @@ Use NetGuard only on networks you own or have permission to monitor.
 
        .\scripts\start_laptop_browser.ps1 -Venv .venv
 
-   It asks for your NetGuard email and password first, then starts the tunnel (`-NoTunnel` to skip it).
+   It asks for your NetGuard email and password first (no account yet? type `new` as the email), then
+   starts the tunnel (`-NoTunnel` to skip it).
    The backend listens only on `127.0.0.1` (nothing on the network can connect; the tunnel still can),
    serves the app, and opens **http://localhost:8765** in Chrome once it is up. Use `localhost`, not
    `127.0.0.1`: Firebase login allows `localhost`.
@@ -128,7 +130,8 @@ so without root the dashboard may stay empty; then use setup 2.
 | App: "refused your login token (401)" | backend started for another Firebase project | the scripts use `netguard-a991d`; check `--project-id` |
 | Only one device in the charts | normal Wi-Fi only shows the laptop | use the laptop hotspot (see top of this page) |
 | `/pair` warns "this device only" | backend started with `--host 127.0.0.1` | use the setup 2 script |
-| Backend: "Login failed: wrong email or password" | not the app's account | use the email and password you log in with in the app |
+| Backend: "Login failed: wrong email or password" | not the app's account, or no account yet | use the email and password you log in with in the app, or type `new` as the email to create an account |
+| Backend: "this email already has an account" | you typed `new` for an email that is registered | log in with it instead (the same password as in the app) |
 | Backend: "Firebase refused the write (permission denied ...)" | the live rules are older than 2.3 (they were deployed on 2026-12-14) | `docs/firebase_setup.md`, version 2.3 |
 | Suggested: "No running backend found" | backend started with `--account none`, or another account | start it with the script and log in with the same account |
 | Suggested shows only the tunnel | the phone is on another network, or the network blocks devices from each other (university Wi-Fi) | use the tunnel, or the laptop's hotspot |

@@ -32,7 +32,7 @@ from fastapi.responses import HTMLResponse
 from starlette.websockets import WebSocketDisconnect
 
 from auth import AuthError, OwnerOnlyVerifier, Verifier, build_verifier
-from cloud_account import CloudAccount, CloudError, find_web_api_key
+from cloud_account import MIN_PASSWORD, CloudAccount, CloudError, find_web_api_key
 from config import Config, DEFAULT_PROJECT_ID, PROTOCOL_VERSION
 from discovery import EndpointRegistry
 from ids import IdsEngine
@@ -316,16 +316,38 @@ def log_in(config: Config) -> Optional[CloudAccount]:
     if not sys.stdin.isatty():
         raise RuntimeError("cannot ask for the login here (no terminal). Use --account none.")
     print("Log in with your NetGuard account (the same email and password as in the app).")
+    print("No account yet? Type new as the email to create one here.")
     for attempt in range(3):
         email = input("Email: ").strip()
-        password = getpass.getpass("Password (not shown): ")
         try:
+            if email.lower() == "new":
+                return register(account)
+            password = getpass.getpass("Password (not shown): ")
             account.sign_in(email, password)
             print(f"Account: signed in as {account.email}")
             return account
         except CloudError as error:
             print(f"Login failed: {error}." + (" Try again." if attempt < 2 else ""))
     raise RuntimeError("login failed 3 times. Start again, or use --account none.")
+
+
+def register(account: CloudAccount, ask=input, ask_secret=getpass.getpass) -> CloudAccount:
+    """Creates a new NetGuard account from the backend window (the same as Register in the
+    app), logs in with it and writes the user's profile. Raises CloudError."""
+    print("Create a NetGuard account. You log in to the app with the same email and password.")
+    name = ask("Your name (optional): ").strip()
+    email = ask("Email: ").strip()
+    password = ask_secret(f"Password, at least {MIN_PASSWORD} characters (not shown): ")
+    if ask_secret("Password again: ") != password:
+        raise CloudError("the two passwords are not the same")
+    account.sign_up(email, password)
+    try:
+        account.create_profile(name)
+    except CloudError as error:
+        # The account exists and works; the app writes the profile on its first login instead.
+        print(f"Account created, but the profile was not saved yet ({error}).")
+    print(f"Account: created and signed in as {account.email}")
+    return account
 
 
 def run_console(presence: Presence) -> None:

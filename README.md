@@ -22,7 +22,8 @@ topology map. Firebase handles login, the Owner role and saved sessions.
 | Laptop over Wi-Fi | laptop | phone, paired by QR code | `.\scripts\start_laptop_wifi.ps1 -Venv .venv` |
 | Laptop browser | laptop | Chrome on the laptop | `.\scripts\start_laptop_browser.ps1 -Venv .venv` |
 
-**Version 2.3:** the start scripts ask for your NetGuard email and password, then the app finds the laptop by
+**Version 2.3:** the start scripts ask for your NetGuard email and password (no account yet? type `new` as the
+email to create one there), then the app finds the laptop by
 itself (pairing screen, tab Suggested): its local address when you are on the same network, and its
 Cloudflare tunnel from anywhere. Type `help` in the backend's window for the Local network and Tunnel
 switches; they are also in the app under Settings > Backend access. How it works: `docs/backend_discovery.md`.

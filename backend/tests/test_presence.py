@@ -13,7 +13,7 @@ import netinfo
 from auth import AuthError, NoAuthVerifier, OwnerOnlyVerifier, Verifier
 from cloud_account import CloudAccount, CloudError, find_web_api_key, to_value
 from config import Config
-from main import create_app, parse_args
+from main import create_app, parse_args, register
 from presence import Presence, backend_id, is_loopback
 from tunnel import Tunnel
 
@@ -35,6 +35,7 @@ class FakeHttp:
         self.password = password
         self.calls = []
         self.fail_writes = False
+        self.existing = {"alice@example.com"}
 
     def post(self, url, json=None, data=None, headers=None, timeout=None):
         self.calls.append(("POST", url, json, data, headers))
@@ -43,6 +44,11 @@ class FakeHttp:
                 return FakeResponse(400, {"error": {"message": "INVALID_LOGIN_CREDENTIALS"}})
             return FakeResponse(200, {"idToken": "id1", "refreshToken": "r1", "expiresIn": "3600",
                                       "localId": "alice", "email": json["email"]})
+        if "accounts:signUp" in url:
+            if json["email"] in self.existing:
+                return FakeResponse(400, {"error": {"message": "EMAIL_EXISTS"}})
+            return FakeResponse(200, {"idToken": "idN", "refreshToken": "rN", "expiresIn": "3600",
+                                      "localId": "newbie", "email": json["email"].lower()})
         if url.endswith("/v1/token?key=KEY"):
             return FakeResponse(200, {"id_token": "id2", "refresh_token": "r2", "expires_in": "3600"})
         if url.endswith("documents:commit"):
@@ -144,6 +150,60 @@ def test_sign_in_and_wrong_password():
     assert acc.signed_in and acc.email == "alice@example.com"
     with pytest.raises(CloudError):
         CloudAccount("", "demo-netguard", session=http)
+
+
+def test_sign_up_creates_the_account_and_its_profile():
+    http = FakeHttp()
+    acc = CloudAccount("KEY", "demo-netguard", session=http, clock=Clock())
+    assert acc.sign_up("New@Example.com", "secret1") == "newbie"
+    assert acc.email == "new@example.com" and acc.id_token() == "idN"
+    acc.create_profile("Hamid")
+    write = http.writes()[-1][2]["writes"][0]
+    assert write["update"]["name"].endswith("/documents/users/newbie")
+    fields = write["update"]["fields"]
+    # exactly what the users/{uid} create rule allows: role user, email from the token
+    assert fields["role"] == {"stringValue": "user"}
+    assert fields["email"] == {"stringValue": "new@example.com"}
+    assert fields["displayName"] == {"stringValue": "Hamid"}
+    assert write["updateTransforms"] == [{"fieldPath": "createdAt", "setToServerValue": "REQUEST_TIME"}]
+    assert write["currentDocument"] == {"exists": False}   # never overwrites a profile
+
+
+def test_sign_up_errors_are_plain():
+    acc = CloudAccount("KEY", "demo-netguard", session=FakeHttp(), clock=Clock())
+    with pytest.raises(CloudError, match="at least 6"):
+        acc.sign_up("x@example.com", "12345")                # checked before asking Firebase
+    with pytest.raises(CloudError, match="already has an account"):
+        acc.sign_up("alice@example.com", "secret1")
+    with pytest.raises(CloudError, match="not signed in"):
+        acc.create_profile()
+
+
+def test_register_in_the_backend_window(capsys):
+    http = FakeHttp()
+    acc = CloudAccount("KEY", "demo-netguard", session=http, clock=Clock())
+    answers = iter(["", "me@example.com"])
+    secrets = iter(["secret1", "secret1"])
+    assert register(acc, ask=lambda _: next(answers), ask_secret=lambda _: next(secrets)) is acc
+    assert acc.uid == "newbie"
+    assert http.writes()[-1][2]["writes"][0]["update"]["fields"]["displayName"] == {"stringValue": "me"}
+    assert "created and signed in" in capsys.readouterr().out
+
+    other = CloudAccount("KEY", "demo-netguard", session=FakeHttp(), clock=Clock())
+    secrets = iter(["secret1", "secret2"])
+    with pytest.raises(CloudError, match="not the same"):
+        register(other, ask=lambda _: "x@example.com", ask_secret=lambda _: next(secrets))
+    assert other.uid is None
+
+
+def test_register_keeps_the_account_when_the_profile_fails(capsys):
+    http = FakeHttp()
+    http.fail_writes = True
+    acc = CloudAccount("KEY", "demo-netguard", session=http, clock=Clock())
+    answers = iter(["Ali", "ali@example.com"])
+    register(acc, ask=lambda _: next(answers), ask_secret=lambda _: "secret1")
+    out = capsys.readouterr().out
+    assert acc.signed_in and "profile was not saved yet" in out
 
 
 def test_token_is_refreshed_before_it_runs_out(account):

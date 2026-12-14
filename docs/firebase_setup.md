@@ -33,7 +33,8 @@ and no packet contents in the cloud.
    the write (permission denied ...)" and the app finds nothing under Suggested.
    A TTL policy on `expireAt` was tried too, but Firebase refused it: TTL needs the paid Blaze plan. So the
    app deletes the user's expired records itself (`BackendDirectory.deleteExpired`).
-2. Nothing else: Email/Password login is already on, and the backend uses the same web API key as the app
+2. Nothing else: Email/Password login is already on (the backend's `new` sign-up needs it too, 2.3.1), and
+   the backend uses the same web API key as the app
    (read from `app/lib/firebase_options.dart`, which stays git-ignored).
 3. Check: start the backend and log in. Firestore > users > your uid > backends shows one document whose
    `lastSeen` changes every 30 seconds. Press Ctrl+C: the document disappears.

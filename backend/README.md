@@ -9,7 +9,7 @@ How to run it for each setup: `../docs/setups.md` (start scripts in `../scripts/
     python main.py --source simulate --auth none          # fake traffic, for tests only
     python main.py --list-ifaces                          # network cards scapy can capture
     python main.py --ids off                              # without intrusion detection
-    python -m pytest -q                                   # 171 tests (2 more run only in the emulators)
+    python -m pytest -q                                   # 175 tests (3 more run only in the emulators)
 
 Login and tunnel (version 2.3, `../docs/backend_discovery.md`): the backend asks for the NetGuard email and
 password at start and saves where it can be reached under that account. `--account none` skips the login
@@ -33,7 +33,7 @@ engines in use, and `/health` shows them under `ids_capabilities`.
 | discovery.py, devices.py | endpoint registry, gateway guess, device-type guess ("This computer" for the laptop's own IPs) |
 | netinfo.py, pairing_page.py | the laptop's own addresses and the pairing QR page |
 | auth.py | Firebase ID token check (firebase-admin, google-auth, or none); OwnerOnlyVerifier lets only the logged-in account connect |
-| cloud_account.py | logs the backend in with email + password (Firebase REST) and writes/deletes Firestore documents as that user |
+| cloud_account.py | logs the backend in with email + password, or creates a new account (Firebase REST), and writes/deletes Firestore documents as that user |
 | presence.py | the backend's record in `users/{uid}/backends`, the 30 s heartbeat, the Local network and Tunnel switches, the terminal commands |
 | tunnel.py | starts and stops the Cloudflare quick tunnel and reads its address |
 | capture/ | scapy, /proc/net and simulator sources; switcher.py swaps real and fake traffic when the app asks (`set_source`); the simulator also makes the fake attacks (`simulate_attack`) |

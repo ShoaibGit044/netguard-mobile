@@ -79,6 +79,14 @@ describe('users/{uid}', () => {
   test('extra fields are refused', async () => {
     await assertFails(setDoc(doc(db(ALICE), 'users/alice'), profile(ALICE, { admin: true })));
   });
+  test('createdAt must be Firebase time (the backend sign-up sends REQUEST_TIME)', async () => {
+    await assertFails(setDoc(doc(db(ALICE), 'users/alice'), profile(ALICE, { createdAt: Timestamp.now() })));
+    await assertSucceeds(setDoc(doc(db(ALICE), 'users/alice'), profile(ALICE)));
+  });
+  test('an existing profile cannot be written again to change role, email or createdAt', async () => {
+    await assertFails(setDoc(doc(db(BOB), 'users/bob'), profile(BOB, { role: 'owner' })));
+    await assertFails(setDoc(doc(db(BOB), 'users/bob'), profile(BOB)));   // createdAt would change
+  });
   test('a user reads their own profile but not others', async () => {
     await assertSucceeds(getDoc(doc(db(BOB), 'users/bob')));
     await assertFails(getDoc(doc(db(ALICE), 'users/bob')));

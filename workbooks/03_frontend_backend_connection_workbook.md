@@ -60,6 +60,9 @@ app (same account) <───────────────┘
 * **Both sides change the switches**: app → `{"action":"set_access","tunnel":false}`; terminal →
   `tunnel off`. Either way the backend rewrites the record and sends `{"type":"access", ...}` to every app.
 * **Who may connect**: a logged-in backend accepts only its own account (`OwnerOnlyVerifier`).
+* **One account for both sides**: the account is created in the app (Register) or, since 2.3.1, in the
+  backend window (type `new` as the email). Both write the same `users/{uid}` profile (role `user`,
+  `createdAt` = Firebase time) and the same rules check it, so the app logs in with what the backend made.
 
 ## Part 2 — Pairing (setup 2): QR → /health → saved address
 

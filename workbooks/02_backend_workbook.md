@@ -12,7 +12,7 @@ WebSocket.
 
 | File | Lines | Role |
 |---|---|---|
-| `main.py` | 301 | command line, builds the FastAPI app: `/health`, `/ws`, `/pair`, `/pair.json`, static web hosting |
+| `main.py` | 451 | command line, login and sign-up (2.3), builds the FastAPI app: `/health`, `/ws`, `/pair`, `/pair.json`, static web hosting |
 | `config.py` | 27 | `Config` dataclass, limits (interval 0.5–10 s, protocol version 1), IDS options |
 | `models.py` | 44 | `PacketEvent` (one observed packet, now with `payload` for the IDS only) and `ArpEvent` |
 | `capture/scapy_capture.py` | 144 | real capture (Npcap on Windows, root on Linux/Termux); also ARP packets and payloads for the IDS |
@@ -25,7 +25,7 @@ WebSocket.
 | `snapshot.py` | 176 | `SnapshotBuilder`: adds packets of one interval into one JSON snapshot |
 | `streaming.py` | 187 | `StreamHub`: the timer, broadcasts, handles app commands (also the IDS ones) |
 | `auth.py` | 120 | Firebase ID-token check: `firebase-admin`, `google-auth` or `none`; `OwnerOnlyVerifier` (2.3) |
-| `cloud_account.py` | 201 | 2.3: email + password login (Firebase REST), token refresh, Firestore writes as that user |
+| `cloud_account.py` | 235 | 2.3: email + password login or sign-up (Firebase REST), token refresh, Firestore writes as that user |
 | `presence.py` | 289 | 2.3: the backend's Firestore record, heartbeat, Local network / Tunnel switches, terminal commands |
 | `tunnel.py` | 121 | 2.3: starts and stops `cloudflared`, reads the quick-tunnel address |
 | `netinfo.py`, `pairing_page.py` | 87 + 37 | the laptop's LAN addresses, the QR pairing page |
@@ -35,7 +35,7 @@ WebSocket.
 | `ids/anomaly.py` | 293 | IDS layer 3: anomaly score (PyOD / scikit-learn / z-score) |
 | `rules/default_signatures.json` | 69 | the built-in signatures |
 | `requirements-ids.txt` | | optional IDS engines (not needed to run) |
-| `tests/` | 16 files | **171 pytest tests** (+2 that need the Firebase emulators) |
+| `tests/` | 16 files | **175 pytest tests** (+3 that need the Firebase emulators) |
 
 ---
 
@@ -223,7 +223,7 @@ Start scripts: `scripts/start_laptop_wifi.ps1` (setup 2), `scripts/start_laptop_
 
 ---
 
-## Part 9 — Tests (`backend/tests`, 171 passing on 2026-12-14)
+## Part 9 — Tests (`backend/tests`, 175 passing on 2026-12-14)
 
 | File | What it proves |
 |---|---|
@@ -240,7 +240,7 @@ Start scripts: `scripts/start_laptop_wifi.ps1` (setup 2), `scripts/start_laptop_
 | `test_ids_anomaly.py` | features, warm-up, 0..1 score, alarm only after 3 bad intervals (each engine), reset, relearn, z-score alone |
 | `test_ids_engine.py` | alert fields and `simulated`, packet links, payload never in JSON, filter does not hide attacks, every reset trigger, `--ids off`, start-up with every optional library blocked |
 | `test_ids_demo.py` | each `simulate_attack` kind gives its alert; refused in real mode |
-| `test_presence.py` | 2.3 with fake Firebase and fake cloudflared: login and wrong password, token refresh, Firestore value format, subnet size from the route table, record + delete, both switches (403 for network clients), terminal commands, tunnel address only after registration, owner-only access, `set_access` |
+| `test_presence.py` | 2.3 with fake Firebase and fake cloudflared: login and wrong password, sign-up and profile (2.3.1), token refresh, Firestore value format, subnet size from the route table, record + delete, both switches (403 for network clients), terminal commands, tunnel address only after registration, owner-only access, `set_access` |
 | `test_presence_emulator.py` | 2.3 against the Auth + Firestore emulators and the real rules (skipped without them) |
 
 > **Final exercise.** Add `"QUIC"` as its own protocol for UDP 443. Which three files change, and
@@ -335,6 +335,10 @@ user's account, only while it runs. Full description: `docs/backend_discovery.md
    (`getpass` hides it), sent to `identitytoolkit … accounts:signInWithPassword` with the *web* API key
    (read from the git-ignored `app/lib/firebase_options.dart`). The answer gives an ID token (1 hour) and a
    refresh token; `id_token()` refreshes 5 minutes before the hour ends. Three wrong tries stop the start.
+   **New user (2.3.1):** typing `new` as the email runs `main.register`: name, email, password twice →
+   `CloudAccount.sign_up` (`accounts:signUp`) → `create_profile` writes `users/{uid}` with role `user`,
+   `createdAt` as `REQUEST_TIME` and `currentDocument.exists = false`, so the existing create rule accepts it
+   and an existing profile is never overwritten.
 2. **Record** (`Presence.record`): name, port, source, `localEnabled` + `lanHosts` (`netinfo.lan_networks`:
    each address with its subnet size from scapy's route table), `tunnelEnabled` + `tunnelUrl`, `startedAt`,
    `expireAt`. Written with Firestore's `documents:commit` and a `REQUEST_TIME` transform, so `lastSeen` is

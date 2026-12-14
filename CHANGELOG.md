@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.3.1 (14 December 2026, backend only)
+
+- **New users can create their account in the backend window.** At the login prompt, type `new` as the
+  email: the backend asks for a name, an email and the password twice, creates the Firebase account
+  (`accounts:signUp`, the same kind the app's Register screen makes), logs in with it and writes the
+  profile `users/{uid}` with role `user` and `createdAt` = Firebase time. Before, a new user had to
+  register in the app first, which was not possible in setup 3 (the app in Chrome is served by the backend).
+- The profile is only created, never overwritten (`currentDocument.exists = false`). The Firestore rules did
+  not change: the existing `users/{uid}` create rule already demands role `user`, the token's email and
+  Firebase time, so nothing new needs deploying.
+- If the profile write fails, the account still works; the app writes the profile on its first login.
+- Tests: backend 175 (+3 in the Firebase emulators, one of them a real sign-up), Flutter 78, Firestore rules 28.
+  The app (`2.3.0+4`) is unchanged.
+
 ## 2.3.0 (14 December 2026)
 
 App version `2.3.0+4`. Details: `docs/backend_discovery.md`.

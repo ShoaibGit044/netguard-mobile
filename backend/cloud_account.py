@@ -4,6 +4,7 @@ the same login as the app) and writes Firestore documents as that user.
 Only the Firebase REST APIs are used, so no service-account key is needed and the
 Firestore security rules still apply: the backend can only write under its own user.
 
+  sign up    POST identitytoolkit  accounts:signUp                -> a new account, logged in (2.3)
   sign in    POST identitytoolkit  accounts:signInWithPassword   -> idToken (1 hour) + refreshToken
   refresh    POST securetoken      token                         -> a new idToken
   write      POST firestore        documents:commit              (one write, lastSeen = server time)
@@ -32,7 +33,11 @@ _FRIENDLY = {
     "USER_DISABLED": "this account is disabled",
     "TOO_MANY_ATTEMPTS_TRY_LATER": "too many tries, wait a few minutes",
     "MISSING_PASSWORD": "enter the password",
+    "EMAIL_EXISTS": "this email already has an account: log in with it instead",
+    "WEAK_PASSWORD": "the password needs at least 6 characters",
+    "OPERATION_NOT_ALLOWED": "creating accounts with email and password is turned off in Firebase",
 }
+MIN_PASSWORD = 6  # Firebase's own minimum
 
 
 class CloudError(Exception):
@@ -123,6 +128,31 @@ class CloudAccount:
             raise CloudError("Firebase did not return a login")
         return self.uid
 
+    def sign_up(self, email: str, password: str) -> str:
+        """Creates a new NetGuard account (the same kind the app's Register screen makes) and
+        logs in with it. Returns the uid. Raises CloudError with a plain message."""
+        if len(password) < MIN_PASSWORD:
+            raise CloudError(_FRIENDLY["WEAK_PASSWORD"])
+        body = self._post(f"{self.auth_host}/v1/accounts:signUp?key={self.api_key}",
+                          json={"email": email.strip(), "password": password, "returnSecureToken": True})
+        with self._lock:
+            self._store_tokens(body.get("idToken"), body.get("refreshToken"), body.get("expiresIn"))
+            self.uid = body.get("localId")
+            self.email = body.get("email") or email.strip()
+        if not self.uid or not self._id_token:
+            raise CloudError("Firebase did not create the account")
+        return self.uid
+
+    def create_profile(self, name: str = "") -> None:
+        """Writes users/{uid} the way the app does after registration: role 'user' and
+        createdAt = Firebase's time (the rules check both). Only when no profile exists yet."""
+        if not self.signed_in:
+            raise CloudError("not signed in")
+        display = name.strip() or (self.email or "").split("@")[0]
+        self.set_doc(f"users/{self.uid}",
+                     {"uid": self.uid, "email": self.email, "displayName": display, "role": "user"},
+                     server_time_fields=["createdAt"], must_not_exist=True)
+
     def sign_out(self) -> None:
         with self._lock:
             self.uid = self.email = self._id_token = self._refresh_token = None
@@ -153,14 +183,18 @@ class CloudAccount:
     def _doc_name(self, path: str) -> str:
         return f"projects/{self.project_id}/databases/(default)/documents/{path}"
 
-    def set_doc(self, path: str, fields: Dict[str, Any], server_time_fields: List[str] = ()) -> None:
+    def set_doc(self, path: str, fields: Dict[str, Any], server_time_fields: List[str] = (),
+                must_not_exist: bool = False) -> None:
         """Replaces the whole document. Fields named in server_time_fields get Firebase's own
-        clock (request.time), so a laptop with a wrong clock cannot fake "still running"."""
+        clock (request.time), so a laptop with a wrong clock cannot fake "still running".
+        must_not_exist: only create it; fail if it is already there."""
         write: Dict[str, Any] = {"update": {"name": self._doc_name(path),
                                             "fields": {k: to_value(v) for k, v in fields.items()}}}
         if server_time_fields:
             write["updateTransforms"] = [{"fieldPath": name, "setToServerValue": "REQUEST_TIME"}
                                          for name in server_time_fields]
+        if must_not_exist:
+            write["currentDocument"] = {"exists": False}
         self._post(f"{self.store_host}/v1/projects/{self.project_id}/databases/(default)/documents:commit",
                    json={"writes": [write]}, auth=True)
 
