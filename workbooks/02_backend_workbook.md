@@ -35,7 +35,7 @@ WebSocket.
 | `ids/anomaly.py` | 293 | IDS layer 3: anomaly score (PyOD / scikit-learn / z-score) |
 | `rules/default_signatures.json` | 69 | the built-in signatures |
 | `requirements-ids.txt` | | optional IDS engines (not needed to run) |
-| `tests/` | 16 files | **177 pytest tests** (+3 that need the Firebase emulators) |
+| `tests/` | 16 files | **179 pytest tests** (+3 that need the Firebase emulators) |
 
 ---
 
@@ -223,7 +223,7 @@ Start scripts: `scripts/start_laptop_wifi.ps1` (setup 2), `scripts/start_laptop_
 
 ---
 
-## Part 9 — Tests (`backend/tests`, 177 passing on 2026-12-14)
+## Part 9 — Tests (`backend/tests`, 179 passing on 2026-12-16)
 
 | File | What it proves |
 |---|---|

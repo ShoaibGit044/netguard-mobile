@@ -143,4 +143,5 @@ so without root the dashboard may stay empty; then use setup 2.
 | Scan QR: "The camera could not start (genericError)" | app 2.3.0: a camera start was cut off when the view slid past Scan QR | install app 2.3.1; in 2.3.1 press **Try again**, or close other apps that use the camera |
 | Enter address: no answer, backend prints "Invalid HTTP request received" | Secure tunnel was on for a laptop address (app 2.3.0) | turn Secure tunnel off for an IP address (2.3.1 does it by itself) |
 | Address 192.168.56.x does not answer | that is VirtualBox's card inside the laptop, not the Wi-Fi | use the Wi-Fi address from "Phone pairing: address ..." (2.3.1 no longer lists it) |
-| "Tunnel: cloudflared stopped (exit code 1): ..." | Cloudflare refused or the internet dropped for a moment | wait a minute and type `tunnel on` |
+| "Tunnel: cloudflared stopped (exit code 1): ..." | Cloudflare refused or the internet dropped for a moment ("context deadline exceeded" = no answer in time) | wait a minute and type `tunnel on` |
+| "ERROR: port 8765 is already in use" | another backend is still running (only one at a time) | Ctrl+C in the other window, or start with `-Port 8766` |

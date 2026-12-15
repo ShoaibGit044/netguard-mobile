@@ -107,3 +107,19 @@ def test_new_command_line_flags():
 def test_project_id_can_come_from_the_environment(monkeypatch):
     monkeypatch.setenv("NETGUARD_PROJECT_ID", "netguard-a991d")
     assert parse_args([]).project_id == "netguard-a991d"
+
+
+def test_a_second_backend_on_the_same_port_is_refused(capsys):
+    # found on the laptop: the browser backend started on 127.0.0.1:8765 while the Wi-Fi
+    # backend already listened on 0.0.0.0:8765 (Windows allows that)
+    import socket
+    import main as main_module
+    with socket.socket() as server:
+        server.bind(("127.0.0.1", 0))
+        server.listen()
+        port = server.getsockname()[1]
+        assert main_module.port_in_use(port)
+        with pytest.raises(SystemExit):
+            main_module.main(["--port", str(port), "--source", "simulate", "--auth", "none"])
+    assert "already in use" in capsys.readouterr().out
+    assert not main_module.port_in_use(port)

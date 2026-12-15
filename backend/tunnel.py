@@ -33,6 +33,9 @@ def find_cloudflared() -> Optional[str]:
     return None
 
 
+INFO_LINE = re.compile(r"(?:^|\s)INF\s")    # cloudflared's plain information lines
+
+
 def short_reason(line: str, limit: int = 160) -> str:
     """cloudflared's log line without the time and level in front, e.g.
     '2026-12-14T10:46:02Z ERR Error unmarshaling QuickTunnel response: ...' ->
@@ -94,7 +97,9 @@ class Tunnel:
         found = None
         last_error = None
         for line in process.stderr:
-            if " ERR " in line or "error" in line.lower():
+            # every line that is not plain information, e.g. "ERR ..." or
+            # "failed to request quick Tunnel: ... context deadline exceeded"
+            if line.strip() and not INFO_LINE.search(line):
                 last_error = line.strip()           # shown if cloudflared stops
             match = URL_PATTERN.search(line)
             if match and found is None:

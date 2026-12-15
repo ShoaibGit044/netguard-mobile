@@ -192,6 +192,8 @@ Still open for 2.3:
 | "Invalid HTTP request received" | Secure tunnel on for an IP address, the app spoke https | switch locked off for an IP (`isNetworkAddress`) |
 | "cloudflared stopped (exit code 1)" with no reason | only the exit code was printed | last error line printed (`tunnel.short_reason`); a test tunnel from this laptop worked |
 | Scan QR (16 Dec): "Attempt to invoke virtual method 'pk2 jk2.a(cb)' on a null object reference" | R8 removed the constructors of ML Kit's registrar classes (created by reflection), so no barcode scanner was registered. `jk2` = `com.google.mlkit.vision.barcode.internal.zzg` from `mapping.txt`; `apkanalyzer` showed no `<init>` | `app/android/app/proguard-rules.pro` keeps them; APK rebuilt and checked |
+| Two backends at once (16 Dec): browser backend on 127.0.0.1:8765 while the Wi-Fi backend held 0.0.0.0:8765 | Windows allows both; requests reached either one | `main.port_in_use` refuses the second one before the login |
+| "cloudflared stopped (exit code 1)" still without a reason | the real line was "failed to request quick Tunnel: ... context deadline exceeded" (no "ERR" in it) | every non-information line is now kept and printed; backend tests **179 passed** |
 
 Tests: backend 177, Flutter 79. App 2.3.1+5 APK rebuilt.
 

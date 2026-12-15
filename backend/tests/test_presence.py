@@ -403,6 +403,19 @@ def test_tunnel_reads_the_address_from_cloudflared():
     assert events[0] == ("https://red-fox-hill.trycloudflare.com", None)
 
 
+def test_tunnel_shows_a_failed_line_without_err():
+    # the real line from the laptop on 16 Dec: no "ERR" and no "error" in it
+    events = []
+    process = FakeProcess(["2026-12-15T20:11:58Z INF Requesting new quick Tunnel on trycloudflare.com...\n",
+                           'failed to request quick Tunnel: Post "https://api.trycloudflare.com/tunnel": '
+                           "context deadline exceeded (Client.Timeout exceeded while awaiting headers)\n"], code=1)
+    t = Tunnel(8765, lambda url, err: events.append((url, err)), binary="cloudflared",
+               popen=lambda *a, **k: process, url_timeout=30)
+    t._process = process
+    t._read_output(process)
+    assert events[0][1].startswith("cloudflared stopped (exit code 1): failed to request quick Tunnel")
+
+
 def test_tunnel_says_why_cloudflared_stopped():
     events = []
     process = FakeProcess(["2026-12-14T10:46:01Z INF Requesting new quick Tunnel on trycloudflare.com...\n",

@@ -25,6 +25,7 @@ from contextlib import asynccontextmanager
 from typing import Optional
 
 import os
+import socket
 
 from fastapi import FastAPI, Header, HTTPException, Query, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
@@ -411,12 +412,26 @@ def print_pairing(config: Config) -> None:
             pass
 
 
+def port_in_use(port: int) -> bool:
+    """True when something already answers on this port on this computer. Checked before
+    the login: Windows lets a second server listen on 127.0.0.1 while another one listens
+    on 0.0.0.0 with the same port, and then requests reach either of them."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.settimeout(0.5)
+        return sock.connect_ex(("127.0.0.1", port)) == 0
+
+
 def main(argv=None) -> None:
     import uvicorn
     config = parse_args(argv)
     if config.list_ifaces:
         print_interfaces()
         return
+    if port_in_use(config.port):
+        print(f"ERROR: port {config.port} is already in use, most likely by another NetGuard backend. "
+              f"Stop that one first (Ctrl+C in its window), or start this one on another port "
+              f"(-Port {config.port + 1} with the start scripts).")
+        sys.exit(1)
     try:
         verifier = build_verifier(config.auth, config.service_account, config.project_id)
         account = log_in(config)

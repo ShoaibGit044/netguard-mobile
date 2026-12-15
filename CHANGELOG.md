@@ -14,13 +14,18 @@ App version `2.3.1+5`. Fixes found on a real phone:
 - **Backend: virtual machine cards are left out.** VirtualBox's 192.168.56.1 (also VMware, Hyper-V, WSL,
   Docker) was shown and saved as a local address, but a phone can never reach it. The hotspot card
   (Wi-Fi Direct Virtual Adapter) is kept.
-- **Backend: when cloudflared stops, its last error line is printed** instead of only the exit code.
+- **Backend: when cloudflared stops, its last problem line is printed** instead of only the exit code
+  (every line that is not plain information, e.g. "failed to request quick Tunnel: ... context deadline
+  exceeded", which means Cloudflare did not answer in time; type `tunnel on` again).
+- **Backend: a second backend on the same port is refused** before the login. Windows let the browser
+  backend listen on 127.0.0.1:8765 while the Wi-Fi backend listened on 0.0.0.0:8765, and requests then
+  reached either one.
 - **Scan QR still failed on the phone (16 Dec): "Attempt to invoke virtual method 'pk2 jk2.a(cb)' on a
   null object reference".** The release build's shrinker (R8) had removed the constructors of the ML Kit
   registrar classes, which ML Kit creates by reflection, so it found no barcode scanner. New
   `app/android/app/proguard-rules.pro` keeps them. The short names were read back with the build's
   `mapping.txt`; the APK was checked with `apkanalyzer`. Rebuilt APK, same version 2.3.1+5.
-- Tests: backend 177 (+3 emulator), Flutter 79, rules 28.
+- Tests: backend 179 (+3 emulator), Flutter 79, rules 28.
 
 Backend sign-up:
 
