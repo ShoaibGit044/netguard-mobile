@@ -68,7 +68,7 @@ Mark each row Pass/Fail with the date and device.
 | M36 | any | Settings > Backend access > Tunnel off, while connected through the tunnel | asks first; after Turn off the app loses the connection |
 | M37 | any | Ctrl+C in the backend window | the record disappears from Firestore; the app no longer suggests it |
 | M38 | 2 | A second NetGuard account tries the laptop's address | refused (401), the backend belongs to the first account |
-| M40 | 2 | Tap Suggested, then Enter address, then Scan QR (app 2.3.1) | the camera opens; no genericError |
+| M40 | 2 | Tap Suggested, then Enter address, then Scan QR (app 2.3.1) | the camera opens and reads the QR code; no error. 2026-12-15: camera opened. 2026-12-16: "null object reference" from the QR reader (R8, fixed with `proguard-rules.pro`). **Test again with the new APK.** |
 | M41 | 2 | Enter address: type 192.168.1.6 | Secure tunnel switch is off and locked; connects with ws:// |
 | M39 | 2 or 3 | New user: at the backend's login type `new`, create an account, then log in with it in the app | the backend starts as that account; the app logs in and Suggested finds the backend |
 | M32 | any | Save a session after some alerts | session shows "n alerts"; Firestore document has `alertCount` and `highAlertCount` (needs the 2026-12-12 rules, which are deployed) |

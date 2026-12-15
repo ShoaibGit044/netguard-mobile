@@ -191,8 +191,12 @@ Still open for 2.3:
 | 192.168.56.1 never answered | VirtualBox's card inside the laptop | backend leaves virtual machine cards out (`netinfo.virtual_card_ips`) |
 | "Invalid HTTP request received" | Secure tunnel on for an IP address, the app spoke https | switch locked off for an IP (`isNetworkAddress`) |
 | "cloudflared stopped (exit code 1)" with no reason | only the exit code was printed | last error line printed (`tunnel.short_reason`); a test tunnel from this laptop worked |
+| Scan QR (16 Dec): "Attempt to invoke virtual method 'pk2 jk2.a(cb)' on a null object reference" | R8 removed the constructors of ML Kit's registrar classes (created by reflection), so no barcode scanner was registered. `jk2` = `com.google.mlkit.vision.barcode.internal.zzg` from `mapping.txt`; `apkanalyzer` showed no `<init>` | `app/android/app/proguard-rules.pro` keeps them; APK rebuilt and checked |
 
 Tests: backend 177, Flutter 79. App 2.3.1+5 APK rebuilt.
+
+**Phone check (2026-12-15):** with the 2.3.1 APK the Scan QR camera opened; on 16 Dec it failed again in the QR reader (fixed, see the table above; M40 to test again). The same
+account on both sides connects by itself on the same Wi-Fi; on different networks the tunnel works.
 
 ## G6. Backend sign-up (2.3.1, 2026-12-14)
 

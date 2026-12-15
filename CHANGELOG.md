@@ -15,6 +15,11 @@ App version `2.3.1+5`. Fixes found on a real phone:
   Docker) was shown and saved as a local address, but a phone can never reach it. The hotspot card
   (Wi-Fi Direct Virtual Adapter) is kept.
 - **Backend: when cloudflared stops, its last error line is printed** instead of only the exit code.
+- **Scan QR still failed on the phone (16 Dec): "Attempt to invoke virtual method 'pk2 jk2.a(cb)' on a
+  null object reference".** The release build's shrinker (R8) had removed the constructors of the ML Kit
+  registrar classes, which ML Kit creates by reflection, so it found no barcode scanner. New
+  `app/android/app/proguard-rules.pro` keeps them. The short names were read back with the build's
+  `mapping.txt`; the APK was checked with `apkanalyzer`. Rebuilt APK, same version 2.3.1+5.
 - Tests: backend 177 (+3 emulator), Flutter 79, rules 28.
 
 Backend sign-up:
